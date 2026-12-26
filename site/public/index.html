@@ -236,7 +236,7 @@
   <div class="wrap" id="top">
       <header class="mast inset">
         <a class="wordmark" href="#top" aria-label="burner home"><svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><path pathLength="1" d="M8 10 L23 24 L8 38" fill="none" stroke="currentColor" stroke-width="6" stroke-linejoin="miter" stroke-miterlimit="10"/><path pathLength="1" d="M30 8 H39 V40 H30" fill="none" stroke="currentColor" stroke-width="6" stroke-linejoin="miter"/></svg>burner</a>
-        <nav aria-label="main navigation"><a href="#install">install</a><a href="#threat-model">isolation</a><a href="/roadmap">roadmap</a><a href="https://github.com/patrickhere/burner">github</a></nav>
+        <nav aria-label="main navigation"><a href="#install">install</a><a href="#threat-model">isolation</a><a href="/roadmap">roadmap</a><a href="https://github.com/nocten-dev/burner">github</a></nav>
       </header>
     <main id="main">
       <section class="opening intro inset" aria-labelledby="intro-title">
@@ -288,7 +288,7 @@ ID=alpine</span>
  0 of 2 VMs, 0M of 3072M memory
  no VMs running</span></code></pre></li>
           </ol>
-          <a href="https://github.com/patrickhere/burner/blob/main/README.md#what-it-does">command reference</a>
+          <a href="https://github.com/nocten-dev/burner/blob/main/README.md#what-it-does">command reference</a>
         </div>
         <div class="recording">
           <details class="cast-toggle" open>
@@ -313,7 +313,7 @@ ID=alpine</span>
         <div class="ref-copy">
           <h2 id="isolation-title">isolation</h2>
           <p>burner started on my homelab as a way to try unfamiliar install scripts away from the machine with my keys.</p>
-          <p class="links"><a href="https://github.com/patrickhere/burner/blob/main/README.md#what-it-protects-against">threat model</a><a href="https://github.com/patrickhere/burner/blob/main/tests/network.sh">network tests</a></p>
+          <p class="links"><a href="https://github.com/nocten-dev/burner/blob/main/README.md#what-it-protects-against">threat model</a><a href="https://github.com/nocten-dev/burner/blob/main/tests/network.sh">network tests</a></p>
 <figure class="netmap" id="netmap">
 <svg viewBox="0 0 420 290" role="img" aria-labelledby="netmap-title">
 <title id="netmap-title">a burner vm with web access: traffic to the internet goes through, traffic to your lan, the host, other vms and vpn routes is blocked</title>
@@ -346,10 +346,10 @@ ID=alpine</span>
 <text class="nm-vm-label" x="206" y="155">vm</text>
 <g id="nm-packets"></g>
 </svg>
-<figcaption>with web access a vm reaches the internet. the lan, the host, other vms and anything behind a vpn stay blocked, checked by <a href="https://github.com/patrickhere/burner/blob/main/tests/network.sh">the network tests</a>.</figcaption>
+<figcaption>with web access a vm reaches the internet. the lan, the host, other vms and anything behind a vpn stay blocked, checked by <a href="https://github.com/nocten-dev/burner/blob/main/tests/network.sh">the network tests</a>.</figcaption>
 </figure>
         </div>
-        <dl class="facts"><div><dt>network</dt><dd><code>run</code> starts offline. <code>shell</code> defaults to web access. guest traffic to the host, lan, and other vms is blocked. if the filter can't refresh, vms lose the network instead of keeping a stale one. on a home network, configure the block for your router's public ip too.</dd></div><div><dt>files</dt><dd>each guest gets its own kernel and scratch disk. you choose which files go in. with web access, anything you send to the guest can leave.</dd></div><div><dt>process</dt><dd>on linux each vm's firecracker runs under the jailer as its own uid, in its own cgroup with cpu, memory and pid caps. on a mac each vm is libkrun on hypervisor.framework and runs as you, which is weaker. the <a href="https://github.com/patrickhere/burner/blob/main/README.md#what-it-protects-against">threat model</a> says how.</dd></div><div><dt>results</dt><dd>the host never mounts anything a guest wrote. result tars are read by a separate unprivileged user with hard limits, and only files and directories get through.</dd></div><div><dt>status</dt><dd>early, with one maintainer, and nobody outside the project has reviewed its security yet. the threat model excludes bugs in firecracker or kvm and cpu side channels.</dd></div></dl>
+        <dl class="facts"><div><dt>network</dt><dd><code>run</code> starts offline. <code>shell</code> defaults to web access. guest traffic to the host, lan, and other vms is blocked. if the filter can't refresh, vms lose the network instead of keeping a stale one. on a home network, configure the block for your router's public ip too.</dd></div><div><dt>files</dt><dd>each guest gets its own kernel and scratch disk. you choose which files go in. with web access, anything you send to the guest can leave.</dd></div><div><dt>process</dt><dd>on linux each vm's firecracker runs under the jailer as its own uid, in its own cgroup with cpu, memory and pid caps. on a mac each vm is libkrun on hypervisor.framework and runs as you, which is weaker. the <a href="https://github.com/nocten-dev/burner/blob/main/README.md#what-it-protects-against">threat model</a> says how.</dd></div><div><dt>results</dt><dd>the host never mounts anything a guest wrote. result tars are read by a separate unprivileged user with hard limits, and only files and directories get through.</dd></div><div><dt>status</dt><dd>early, with one maintainer, and nobody outside the project has reviewed its security yet. the threat model excludes bugs in firecracker or kvm and cpu side channels.</dd></div></dl>
       </section>
       <section class="install-band inset" id="install" aria-labelledby="install-title">
         <div class="install-copy">
@@ -359,7 +359,7 @@ ID=alpine</span>
           <p class="dl-count" id="dl-count" title="burner release downloads from github plus the crate on crates.io, updated hourly" hidden></p>
           <p>piping to sh means trusting the script. read it first with <code class="parts"><span>curl -fsSL</span> <span>https://get.burnervm.dev</span> <span>| less</span></code>, or install from the release tarball by hand.</p>
           <p>tested most on ubuntu and debian on x86_64. arm64 installs and boots vms too (that's the recording), but it's newer.</p>
-          <p class="links"><a href="https://github.com/patrickhere/burner/releases/latest">latest release</a><a href="https://github.com/patrickhere/burner/blob/main/README.md#install-details">installation guide</a><a href="https://crates.io/crates/burnervm">crates.io</a></p>
+          <p class="links"><a href="https://github.com/nocten-dev/burner/releases/latest">latest release</a><a href="https://github.com/nocten-dev/burner/blob/main/README.md#install-details">installation guide</a><a href="https://crates.io/crates/burnervm">crates.io</a></p>
           <p class="check-label">then check the host and open a shell. no sudo on a mac.</p><pre class="host-commands"><code>sudo burner doctor
 sudo burner shell</code></pre>
         </div>
@@ -376,7 +376,7 @@ sudo burner shell</code></pre>
       </section>
     </div>
     </main>
-    <footer class="foot inset"><span>burner · mit or apache-2.0</span><nav class="foot-links" aria-label="burner elsewhere"><a href="https://x.com/burnervm">x</a><a href="https://bsky.app/profile/burnervm.dev">bluesky</a><a href="https://github.com/burnervm">github</a><a href="https://crates.io/crates/burnervm">crates.io</a><a href="https://github.com/patrickhere/burner/blob/main/SECURITY.md">report a security issue</a></nav></footer>
+    <footer class="foot inset"><span>burner · mit or apache-2.0</span><nav class="foot-links" aria-label="burner elsewhere"><a href="https://x.com/burnervm">x</a><a href="https://bsky.app/profile/burnervm.dev">bluesky</a><a href="https://github.com/burnervm">github</a><a href="https://crates.io/crates/burnervm">crates.io</a><a href="https://github.com/nocten-dev/burner/blob/main/SECURITY.md">report a security issue</a></nav></footer>
   </div>
   <script src="assets/asciinema-player/asciinema-player.min.js"></script>
   <script>

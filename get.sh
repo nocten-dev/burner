@@ -14,7 +14,7 @@
 # runs nothing
 set -eu
 
-REPO=patrickhere/burner
+REPO=nocten-dev/burner
 SHARE=/usr/local/share/burner
 
 ui() {

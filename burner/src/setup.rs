@@ -39,7 +39,7 @@ use linux::setup;
 #[cfg(target_os = "linux")]
 pub use linux::{SetupArgs, SetupResult};
 
-const REPO: &str = "https://github.com/patrickhere/burner";
+const REPO: &str = "https://github.com/nocten-dev/burner";
 #[cfg(target_os = "macos")]
 const KERNEL: &str = "vmlinux-aarch64";
 const SUMS: &str = "SHA256SUMS";

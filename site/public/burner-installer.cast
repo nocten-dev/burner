@@ -138,7 +138,7 @@
 [13.555968, "o", "\r\n"]
 [13.55612, "o", "  \u001b[33m!\u001b[0m this host is behind NAT\r\n"]
 [13.556203, "o", "    \u001b[2msudo burner doctor says more\u001b[0m\r\n"]
-[13.556606, "o", "\r\n  \u001b[1mburner 0.1.1 is ready\u001b[0m \u001b[2m(10s)\u001b[0m\r\n\r\n  \u001b[2mtry it\u001b[0m\r\n    sudo burner run -- 'uname -a; cat /etc/alpine-release'\r\n    sudo burner shell alpine\r\n    burner-tui\r\n\r\n  \u001b[2mmore images: /usr/local/share/burner/current/tools/build-image NAME\u001b[0m\r\n  \u001b[2mdocs: https://github.com/patrickhere/burner\u001b[0m\r\n\r\n"]
+[13.556606, "o", "\r\n  \u001b[1mburner 0.1.1 is ready\u001b[0m \u001b[2m(10s)\u001b[0m\r\n\r\n  \u001b[2mtry it\u001b[0m\r\n    sudo burner run -- 'uname -a; cat /etc/alpine-release'\r\n    sudo burner shell alpine\r\n    burner-tui\r\n\r\n  \u001b[2mmore images: /usr/local/share/burner/current/tools/build-image NAME\u001b[0m\r\n  \u001b[2mdocs: https://github.com/nocten-dev/burner\u001b[0m\r\n\r\n"]
 [15.058682, "o", "\u001b[38;5;245m$\u001b[0m s"]
 [15.104749, "o", "u"]
 [15.148694, "o", "d"]

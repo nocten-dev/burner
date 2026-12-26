@@ -6,13 +6,13 @@ class Burner < Formula
   # TAG COMMIT prints the urls and the four sha256s for this file, each
   # checked against the release's build provenance or the tagged commit, not
   # taken from what github serves
-  url "https://github.com/patrickhere/burner/releases/download/v0.4.3/burner-v0.4.3-aarch64-macos.tar.gz"
+  url "https://github.com/nocten-dev/burner/releases/download/v0.4.3/burner-v0.4.3-aarch64-macos.tar.gz"
   version "0.4.3"
   sha256 "d083984e3cdd8431762560cda6ee79ac51ecc377833d1e74425405e0dfcf3826"
   license any_of: ["MIT", "Apache-2.0"]
 
   head do
-    url "https://github.com/patrickhere/burner.git", branch: "main"
+    url "https://github.com/nocten-dev/burner.git", branch: "main"
     depends_on "rust" => :build
   end
 
@@ -27,13 +27,13 @@ class Burner < Formula
   # the release afterwards don't get past brew. the kernel is the one
   # install.sh pins
   resource "guest-kernel" do
-    url "https://github.com/patrickhere/burner/releases/download/v0.4.3/vmlinux-aarch64",
+    url "https://github.com/nocten-dev/burner/releases/download/v0.4.3/vmlinux-aarch64",
         using: :nounzip
     sha256 "7e7f3c7073c36e334e33e8a74ae744cea06c914f0ab9303b9e557e4106840da4"
   end
 
   resource "alpine-image" do
-    url "https://github.com/patrickhere/burner/releases/download/v0.4.3/alpine-aarch64.ext4.gz",
+    url "https://github.com/nocten-dev/burner/releases/download/v0.4.3/alpine-aarch64.ext4.gz",
         using: :nounzip
     sha256 "c960da6314066f8c04bfcc22809e5308a8dc97b2b94ee52df63a167621651bd0"
   end

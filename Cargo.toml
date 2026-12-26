@@ -8,7 +8,7 @@ resolver = "3"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/patrickhere/burner"
+repository = "https://github.com/nocten-dev/burner"
 
 [profile.release]
 lto = true

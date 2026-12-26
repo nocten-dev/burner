@@ -1,5 +1,9 @@
 # changelog
 
+## unreleased
+
+- the repo moved to github.com/nocten-dev/burner. the old address at github.com/patrickhere/burner redirects there, so clones, get.sh, `burner setup` and the homebrew formula from older releases keep working
+
 ## 0.4.3
 
 - dns never hands a guest an address it can't reach: burner takes those records out of an answer and the log has a blocked dns row with reason `special` for it. the scrub keeps record types it doesn't look into, fails on old ones it can't rewrite, and clears the AD bit

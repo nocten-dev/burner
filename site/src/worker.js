@@ -6,7 +6,7 @@
 // hourly cron counts them and keeps the one row in d1 (burner-stats, the get
 // worker's database), so a visitor never waits on github, and a colo whose
 // shared ip github has rate limited still gets the last good count
-const REPO = "patrickhere/burner";
+const REPO = "nocten-dev/burner";
 const CRATE = "burnervm";
 const UA = "burnervm.dev (https://burnervm.dev)";
 // how long a browser or colo may keep /stats.json, in seconds

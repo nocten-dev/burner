@@ -14,7 +14,7 @@ set -eu
 usage="usage: tools/formula-shas TAG COMMIT"
 tag="${1:?$usage}"
 commit="${2:?$usage}"
-repo=patrickhere/burner
+repo=nocten-dev/burner
 src="$(cd "$(dirname "$0")/.." && pwd)"
 
 die() { echo "formula-shas: $*" >&2; exit 1; }

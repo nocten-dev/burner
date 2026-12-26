@@ -271,12 +271,12 @@ each of `runs` is a `run` above without `result`. `this_machine` is false when t
 {"stopped_vms":0}
 
 // setup (mac): source is brew, release or from. images in the order they were named
-{"source":"release","from":"https://github.com/patrickhere/burner/releases/download/v0.3.0","kernel_pinned":true,
+{"source":"release","from":"https://github.com/nocten-dev/burner/releases/download/v0.3.0","kernel_pinned":true,
  "kernel":".../kernel/vmlinux","images":[".../images/alpine/rootfs.ext4",".../images/debian/rootfs.ext4"]}
 // setup --remove (mac): what it removed, and what's still in paths.root
 {"dir":".../burner","removed":[".../kernel/vmlinux",".../images/alpine"],"left":["config.toml","logs"]}
 // setup (linux): always this burner's release. sums is install (the SHA256SUMS install.sh kept) or release
-{"source":"release","from":"https://github.com/patrickhere/burner/releases/download/v0.3.1","sums":"install",
+{"source":"release","from":"https://github.com/nocten-dev/burner/releases/download/v0.3.1","sums":"install",
  "images":["/var/lib/burner/images/alpine/rootfs.ext4"]}
 
 // version: needs no config. guest_protos is every guest protocol it boots

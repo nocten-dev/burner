@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-[![ci](https://github.com/patrickhere/burner/actions/workflows/ci.yml/badge.svg)](https://github.com/patrickhere/burner/actions/workflows/ci.yml) [![vm suites](https://github.com/patrickhere/burner/actions/workflows/vm-suites.yml/badge.svg)](https://github.com/patrickhere/burner/actions/workflows/vm-suites.yml) [![crates.io](https://img.shields.io/crates/v/burnervm)](https://crates.io/crates/burnervm) [![installs](https://get.burnervm.dev/badge)](https://get.burnervm.dev/stats) [![site](https://img.shields.io/badge/site-burnervm.dev-fa794a)](https://burnervm.dev) [![x](https://img.shields.io/badge/x-%40burnervm-black?logo=x)](https://x.com/burnervm) [![bluesky](https://img.shields.io/badge/bluesky-%40burnervm.dev-0285FF?logo=bluesky&logoColor=white)](https://bsky.app/profile/burnervm.dev)
+[![ci](https://github.com/nocten-dev/burner/actions/workflows/ci.yml/badge.svg)](https://github.com/nocten-dev/burner/actions/workflows/ci.yml) [![vm suites](https://github.com/nocten-dev/burner/actions/workflows/vm-suites.yml/badge.svg)](https://github.com/nocten-dev/burner/actions/workflows/vm-suites.yml) [![crates.io](https://img.shields.io/crates/v/burnervm)](https://crates.io/crates/burnervm) [![installs](https://get.burnervm.dev/badge)](https://get.burnervm.dev/stats) [![site](https://img.shields.io/badge/site-burnervm.dev-fa794a)](https://burnervm.dev) [![x](https://img.shields.io/badge/x-%40burnervm-black?logo=x)](https://x.com/burnervm) [![bluesky](https://img.shields.io/badge/bluesky-%40burnervm.dev-0285FF?logo=bluesky&logoColor=white)](https://bsky.app/profile/burnervm.dev)
 
 throwaway linux VMs on your own hardware. you ask for a VM, get a root shell or run a command in it, and it's deleted when you're done. each one is a firecracker microVM with its own kernel, and it can reach the internet but not your LAN.
 
@@ -278,7 +278,7 @@ a VM gets the internet through the host's default route and nothing else, everyw
 
 burner needs linux on x86_64 or aarch64 with kvm and cgroup v2, and a kernel of 5.3 or newer: from 5.14 a VM is stopped with one write to its cgroup's `cgroup.kill`, before that burner signals each pid in the cgroup through a pidfd (5.3), which is slower and lets a host process that forks inside the cgroup outlast the sweep, and on a kernel with neither it refuses to stop a VM by pid number and `burner doctor` fails. the one-liner from [install](#install) downloads the latest release, checks it against `SHA256SUMS`, installs the packages it needs (apt, dnf or pacman), runs `install.sh` and fetches the alpine image with `burner setup`. it asks whether to fetch debian too, and who may run VMs through sudo without a password (see [letting other users run VMs](#letting-other-users-run-vms)). `sh -s -- --allow alice --debian` answers both up front.
 
-piping a script to `sh` means trusting it, so read it first if you'd rather: `curl -fsSL https://get.burnervm.dev | less`, or it's `get.sh` in this repo. to do the same by hand, grab the tarball for your cpu (x86_64 or aarch64) and `SHA256SUMS` from the [latest release](https://github.com/patrickhere/burner/releases/latest), then:
+piping a script to `sh` means trusting it, so read it first if you'd rather: `curl -fsSL https://get.burnervm.dev | less`, or it's `get.sh` in this repo. to do the same by hand, grab the tarball for your cpu (x86_64 or aarch64) and `SHA256SUMS` from the [latest release](https://github.com/nocten-dev/burner/releases/latest), then:
 
 ```
 sudo apt install nftables conntrack e2fsprogs iproute2 curl   # debian/ubuntu
@@ -296,7 +296,7 @@ sudo burner doctor
 
 `burner setup` only fetches images from the release of the burner that runs it, for this cpu, and checks them against the `SHA256SUMS` `install.sh` kept in `/var/lib/burner`. without one (installed from crates.io or a checkout) it checks them against the release's own `SHA256SUMS` and says so, since that comes from the same place as the images. to build them here instead: `tools/build-image alpine` (uses sudo, no docker), and `tools/build-image debian` or `debian-systemd` with mmdebstrap.
 
-releases after 0.1.0 come with build provenance, so you can also check a tarball was built by this repo's release workflow: `gh attestation verify burner-v*-x86_64-linux.tar.gz -R patrickhere/burner`. the same goes for the mac build homebrew installs, `burner-v*-aarch64-macos.tar.gz`, from 0.2.1 on.
+releases after 0.1.0 come with build provenance, so you can also check a tarball was built by this repo's release workflow: `gh attestation verify burner-v*-x86_64-linux.tar.gz -R nocten-dev/burner`. 0.4.3 and older were built before the repo moved from patrickhere to nocten-dev, so check those with `--owner patrickhere` in place of `-R nocten-dev/burner`. the same goes for the mac build homebrew installs, `burner-v*-aarch64-macos.tar.gz`, from 0.2.1 on.
 
 on a mac, burner runs VMs itself with [libkrun](https://github.com/containers/libkrun) on hypervisor.framework, no linux VM in between. that works on any apple silicon mac, M1 and newer, with macOS 15 or later. intel macs aren't supported. the same `curl ... | sh` line does it for you when it sees a mac, or by hand with homebrew, which installs burner as the release workflow built it, signs it for hypervisor.framework and pulls in libkrun and e2fsprogs. no rust needed:
 
@@ -483,7 +483,7 @@ it only ever runs `burner` (or `$BURNER`), on linux through sudo when you're not
 - the network: `systemctl status burner-net`, and `sudo burner net show` for the rules. a VM with no internet on a docker host is usually docker's FORWARD drop policy, doctor prints the two lines that fix it
 - `cleanup-failed` in `burner ls` means a VM stopped but something of it (its cgroup, tap or jail dir) couldn't be removed yet. the reaper retries every 30s and the slot stays taken until it's gone
 - [upgrade and uninstall](#upgrade-and-uninstall) says how to take it all back off
-- bugs and requests go in [github issues](https://github.com/patrickhere/burner/issues). the [tangled mirror](https://tangled.org/patrickhere.tngl.sh/burner) gets the same pushes, but issues there aren't watched
+- bugs and requests go in [github issues](https://github.com/nocten-dev/burner/issues). the [tangled mirror](https://tangled.org/patrickhere.tngl.sh/burner) gets the same pushes, but issues there aren't watched
 
 ## tests
 
