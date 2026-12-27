@@ -652,6 +652,11 @@ fn seccomp_holds() -> std::result::Result<(), String> {
             return Err("fork failed".into());
         }
         if pid == 0 {
+            // not dumpable, so its SIGSYS doesn't go to the coredump handler
+            // and read like a crash in the journal. the name says what it was
+            // in the kernel's audit line
+            libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0);
+            libc::prctl(libc::PR_SET_NAME, c"burner-selftest".as_ptr());
             let mut prog = crate::result::parser_filter(libc::getpid() as u32);
             if crate::seccomp::install(&mut prog).is_err() {
                 libc::_exit(3);
@@ -880,6 +885,11 @@ fn run_ok(cmd: &str, args: &[&str]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seccomp_check_passes() {
+        assert_eq!(seccomp_holds(), Ok(()));
+    }
 
     #[test]
     fn taken_ids() {
