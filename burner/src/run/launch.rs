@@ -379,7 +379,39 @@ pub fn main(cfg: &Config, a: &RunArgs) -> ExitCode {
         args: a,
         fin: &f,
     });
+    if let Some(message) = feedback(&cfg.paths.root, &caller_uid(), a, f.code, sys::is_tty(2)) {
+        let _ = writeln!(io::stderr(), "{message}");
+    }
     finished(a, f)
+}
+
+fn feedback(root: &Path, uid: &str, a: &RunArgs, code: u8, terminal: bool) -> Option<&'static str> {
+    use std::os::unix::fs::DirBuilderExt;
+
+    if code != 0
+        || !terminal
+        || a.no_feedback
+        || a.is_remote()
+        || json_target(a).is_some()
+        || a.status_fd.is_some()
+        || a.result_tar()
+        || a.log == super::plan::LogMode::None
+    {
+        return None;
+    }
+    // The host store survives reboots. Only one concurrent run can create
+    // the caller's marker; if we can't keep it, stay silent.
+    let dir = root.join("feedback");
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .recursive(true)
+        .create(&dir)
+        .ok()?;
+    File::create_new(dir.join(uid)).ok()?;
+    Some(
+        "burner: found it useful? star the repo: https://github.com/nocten-dev/burner\n\
+          burner: something broke or was confusing? open an issue: https://github.com/nocten-dev/burner/issues/new",
+    )
 }
 
 /// a run left at --net none whose command failed: maybe it wanted the
@@ -2313,6 +2345,45 @@ fn stale_image_warning(img: &str, proto: u32, shell: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn feedback_once_per_caller_across_run_and_shell() {
+        use crate::run::{ShellArgs, shell_run_args};
+        use clap::Parser;
+
+        #[derive(Parser)]
+        enum Vm {
+            Run(RunArgs),
+            Shell(ShellArgs),
+        }
+        let args = |words: &str| match Vm::try_parse_from(words.split_whitespace()).unwrap() {
+            Vm::Run(a) => a,
+            Vm::Shell(a) => shell_run_args(&a),
+        };
+        let root = sys::test_dir("feedback");
+        let run = args("burner run true");
+        let shell = args("burner shell");
+        assert_eq!(feedback(&root, "1", &run, 7, true), None);
+        assert_eq!(feedback(&root, "1", &run, 0, false), None);
+        for words in [
+            "burner run --no-feedback true",
+            "burner shell --no-feedback",
+            "burner shell --log none",
+            "burner run --json-fd 2 true",
+            "burner run --status-fd 2 true",
+            "burner run --result tar true",
+        ] {
+            assert_eq!(feedback(&root, "1", &args(words), 0, true), None, "{words}");
+        }
+        assert!(!root.join("feedback").exists());
+        let msg = feedback(&root, "1", &run, 0, true).unwrap();
+        assert!(msg.contains("https://github.com/nocten-dev/burner\n"));
+        assert!(msg.contains("https://github.com/nocten-dev/burner/issues/new"));
+        assert_eq!(feedback(&root, "1", &shell, 0, true), None);
+        assert_eq!(feedback(&root, "2", &shell, 0, true), Some(msg));
+        assert_eq!(feedback(&root, "2", &run, 0, true), None);
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn the_guests_words_are_escaped_and_named() {

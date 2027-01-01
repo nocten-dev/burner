@@ -48,6 +48,8 @@ tar -c file.zip | sudo burner run --in tar --result tar -- 'unzip -q file.zip -d
 
 exit codes and the rest of what a wrapper needs are under [from scripts and agents](#from-scripts-and-agents).
 
+after your first successful local `run` or `shell` with stderr on a terminal, burner prints links to star the repo or open an issue. it remembers with an empty file per user under `paths.root/feedback` on this host, with no tracking or network request. pass `--no-feedback` to skip it. `--log none`, JSON, status and tar output skip it too.
+
 the image is plain alpine with git, curl and bash, so the first example installs node itself. there's a debian 13 image too, `--img debian` or `burner shell debian`, for install scripts and `apt install` steps that expect debian. it has python3, curl, sudo and gpg but no git (`apt-get install -y git` with `--net web`). installers that expect glibc: `--img debian`, alpine has musl. for installers that set up services, `--img debian-systemd` is debian with systemd as pid 1, so `systemctl enable --now` and a package's postinst starting its daemon work as on a real box. it's only fetched when you ask for it: `burner setup debian-systemd`. `--img docker` is debian with docker and compose running, for trying a compose app, fetched the same way (`burner setup docker`, see [docker in a VM](#docker-in-a-vm)). build your own with a package list in `images/NAME/packages` and `tools/build-image NAME`, see [install details](#install-details).
 
 defaults, and the most a run can ask for (`[limits]` in `/etc/burner/config.toml`). an image's `defaults.toml` can change the defaults:
