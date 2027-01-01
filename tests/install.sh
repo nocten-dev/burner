@@ -39,15 +39,23 @@ mac_get() {
     HV=$1 sh -c '
         uname() { if [ "$1" = -s ]; then echo Darwin; else echo arm64; fi; }
         sw_vers() { echo 15; }
-        sysctl() { if [ "$2" = kern.hv_support ]; then echo "$HV"; else echo M4; fi; }
+        sysctl() {
+            case "$2" in
+                machdep.cpu.brand_string) echo M4 ;;
+                kern.hv_support) [ "$HV" != missing ] && echo "$HV" ;;
+                *) return 1 ;;
+            esac
+        }
         brew() { [ "$1" = install ]; }
         burner() { if [ "$1" = --version ]; then echo "burnervm 0.4.1"; fi; }
         . "$0"
     ' "$src/get.sh" > /tmp/get.log 2>&1
 }
-check "mac install without a hypervisor" mac_get 0
-check "  suggests a remote host" grep -q 'burner -H HOST' /tmp/get.log
-fails "  no local VM prompt" grep -Eq 'is ready|burner run' /tmp/get.log
+for hv in 0 missing; do
+    check "mac install with kern.hv_support $hv" mac_get "$hv"
+    check "  suggests a remote host" grep -q 'burner -H HOST' /tmp/get.log
+    fails "  no local VM prompt" grep -Eq 'is ready|burner run' /tmp/get.log
+done
 check "mac install with a hypervisor" mac_get 1
 check "  suggests a local VM" grep -q 'burner run' /tmp/get.log
 
