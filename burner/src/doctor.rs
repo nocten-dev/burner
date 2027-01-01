@@ -894,7 +894,6 @@ fn chain_drop<'a>(
     let rules = forward.chain(user.take_while(|line| docker && reachable(line)));
     let (mut out, mut back) = (false, false);
     for rule in rules {
-        let rule = rule.split_once(" comment ").map_or(rule, |(r, _)| r);
         let words: Vec<_> = rule.split_whitespace().collect();
         if !matches!(words.last(), Some(&"accept" | &"ACCEPT"))
             || words.contains(&"!")
@@ -945,6 +944,18 @@ fn forward_drop(
     up: &str,
     ufw_ok: bool,
 ) -> Option<ForwardDrop> {
+    // A quoted comment can itself contain "chain", a jump or a verdict.
+    let plain;
+    let nft = if nft.contains(" comment \"") {
+        plain = nft
+            .lines()
+            .map(|l| l.split_once(" comment \"").map_or(l, |(r, _)| r))
+            .collect::<Vec<_>>()
+            .join("\n");
+        &plain
+    } else {
+        nft
+    };
     // nft can name a forward chain anything, including in an inet table.
     for table in nft.split("\n}").map(str::trim) {
         if !table.starts_with("table ip ") && !table.starts_with("table inet ") {
@@ -966,13 +977,30 @@ fn forward_drop(
     }
     // iptables-legacy rules aren't visible to nft.
     if iptables.lines().any(|l| l == "-P FORWARD DROP") {
+        // iptables -S renders the same comments before the jump.
+        fn uncomment(rule: &str) -> &str {
+            let Some(rest) = rule.strip_prefix("-m comment --comment ") else {
+                return rule;
+            };
+            if let Some(quoted) = rest.strip_prefix('"') {
+                quoted.split_once("\" ").map_or(rule, |(_, r)| r)
+            } else {
+                rest.split_once(' ').map_or(rule, |(_, r)| r)
+            }
+        }
         let forward = iptables
             .lines()
             .filter_map(|l| l.strip_prefix("-A FORWARD "));
         let user = iptables
             .lines()
             .filter_map(|l| l.strip_prefix("-A DOCKER-USER "));
-        return chain_drop(forward, user, subnet, up, ufw_ok);
+        return chain_drop(
+            forward.map(uncomment),
+            user.map(uncomment),
+            subnet,
+            up,
+            ufw_ok,
+        );
     }
     None
 }
@@ -1025,7 +1053,7 @@ mod tests {
         let rules = r#"table ip filter {
             chain FORWARD {
                 type filter hook forward priority filter; policy drop;
-                counter packets 0 bytes 0 jump DOCKER-USER
+                counter packets 0 bytes 0 jump DOCKER-USER comment "jump to chain docker"
             }
             chain DOCKER-USER {
                 ip saddr 10.1.0.0/24 oifname "eth0" accept
@@ -1044,7 +1072,7 @@ mod tests {
         for partial in [
             rules.replace(
                 "DOCKER-USER {",
-                "DOCKER-USER {\ncounter packets 1 bytes 84 return",
+                "DOCKER-USER {\ncounter packets 1 bytes 84 return comment \"done\"",
             ),
             rules.replace("eth0", "eth1"),
             rules.replace("accept", "drop"),
@@ -1082,8 +1110,7 @@ mod tests {
     #[test]
     fn legacy_iptables_without_nft() {
         let check = |rules: &str| forward_drop("", rules, "10.1.0.0/24", "eth0", false);
-        let drop =
-            "-P FORWARD DROP\n-A FORWARD -j DOCKER-USER\n-A DOCKER-USER -i docker0 -j ACCEPT\n";
+        let drop = "-P FORWARD DROP\n-A FORWARD -m comment --comment \"jump to docker\" -j DOCKER-USER\n-A DOCKER-USER -i docker0 -j ACCEPT\n";
         assert_eq!(check(drop), Some(ForwardDrop::Docker));
         let one_way = format!(
             "{drop}-A FORWARD -s 10.1.0.0/24 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT"
@@ -1105,7 +1132,9 @@ mod tests {
         assert_eq!(check(&format!("{drop}{allow}")), None);
         assert_eq!(check(&format!("{drop}-A FORWARD -j DROP\n{allow}")), None);
         assert_eq!(
-            check(&format!("{drop}-A DOCKER-USER -j RETURN\n{allow}")),
+            check(&format!(
+                "{drop}-A DOCKER-USER -m comment --comment done -j RETURN\n{allow}"
+            )),
             Some(ForwardDrop::Docker)
         );
         assert_eq!(check(""), None);
