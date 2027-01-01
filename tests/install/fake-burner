@@ -18,6 +18,7 @@ case "$1" in
         if [ -e "/tmp/fail-reap-$V" ]; then echo "fake reap failed" >&2; exit 1; fi ;;
     doctor)
         echo "ok    kvm  fake"
+        if [ -e /tmp/forward-drop ]; then echo "warn  forwarding   the FORWARD policy is DROP and may block --net web. allow it in your firewall"; fi
         if [ -e "/tmp/fail-doctor-$V" ]; then echo "FAIL  fake  a check that fails"; exit 1; fi ;;
     ls)
         if [ -e /tmp/fake-vm ]; then

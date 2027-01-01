@@ -844,27 +844,188 @@ fn services(r: &mut Report, cfg: &Config) {
             "not set up, see systemctl status burner-net (or run burner net up)",
         );
     }
-    // docker and some firewalls set the forward policy to drop; then VM traffic
-    // needs its own accept rule, which ufw's route rule provides
-    let drops = run_ok("nft", &["list", "chain", "ip", "filter", "FORWARD"])
-        .is_some_and(|c| c.contains("policy drop"));
-    let ufw_ok = matches!(net::ufw_rule_missing(cfg), Ok(None))
-        && run_ok("ufw", &["status"]).is_some_and(|s| s.contains("Status: active"));
-    // or someone already added accept rules for the subnet (docker's DOCKER-USER chain)
-    let own_rule = run_ok("nft", &["list", "table", "ip", "filter"]).is_some_and(|t| {
-        t.contains(&format!("ip saddr {}", cfg.net.subnet)) && t.contains("accept")
-    });
-    if drops && !ufw_ok && !own_rule {
-        let up = cfg.uplink().unwrap_or_else(|_| "UPLINK".into());
-        r.line(
-            Level::Warn,
-            "forwarding",
-            format!(
-                "the FORWARD policy is drop (docker sets this), VM traffic may never leave. allow it with:\n  iptables -I DOCKER-USER -s {s} -o {up} -j ACCEPT\n  iptables -I DOCKER-USER -d {s} -i {up} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
-                s = cfg.net.subnet
-            ),
+    if let Some(warning) = forwarding_warning(cfg) {
+        r.line(Level::Warn, "forwarding", warning);
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum ForwardDrop {
+    Docker,
+    Firewall,
+}
+
+/// A host firewall can still drop packets accepted by burner's own table.
+/// Recognize the usual subnet or tap rules in both directions, not just
+/// an unrelated accept somewhere in the table. This isn't a connectivity test.
+fn chain_drop<'a>(
+    forward: impl Iterator<Item = &'a str> + Clone,
+    user: impl Iterator<Item = &'a str>,
+    subnet: &str,
+    up: &str,
+    ufw_ok: bool,
+) -> Option<ForwardDrop> {
+    use ForwardDrop::{Docker, Firewall};
+
+    // Stop each chain separately. A final DROP in FORWARD doesn't undo
+    // a jump before it; rules after DOCKER-USER's RETURN never run.
+    let reachable = |line: &&str| {
+        !matches!(
+            line.split_whitespace().collect::<Vec<_>>().as_slice(),
+            ["return" | "drop"]
+                | ["counter", "packets", _, "bytes", _, "return" | "drop"]
+                | ["-j", "RETURN" | "DROP"]
+        )
+    };
+    let forward = forward.take_while(reachable);
+    let jumps = |name| {
+        forward.clone().any(|line| {
+            let words: Vec<_> = line.split_whitespace().collect();
+            matches!(words.as_slice(),
+                ["-j" | "jump", target] |
+                ["counter", "packets", _, "bytes", _, "jump", target] if *target == name
+            )
+        })
+    };
+    if ufw_ok && jumps("ufw-before-forward") {
+        return None;
+    }
+    let docker = jumps("DOCKER-USER");
+    let rules = forward.chain(user.take_while(|line| docker && reachable(line)));
+    let (mut out, mut back) = (false, false);
+    for rule in rules {
+        let words: Vec<_> = rule.split_whitespace().collect();
+        if !matches!(words.last(), Some(&"accept" | &"ACCEPT"))
+            || words.contains(&"!")
+            || words.contains(&"!=")
+        {
+            continue;
+        }
+        let field = |key, flag| {
+            words
+                .windows(2)
+                .find(|w| w[0] == key || w[0] == flag)
+                .map(|w| w[1].trim_matches('"'))
+        };
+        let src = field("saddr", "-s");
+        let dst = field("daddr", "-d");
+        let from = field("iifname", "-i");
+        let to = field("oifname", "-o");
+        let vm = |addr: Option<&str>, dev: Option<&str>| {
+            addr.is_none_or(|a| a == subnet) && matches!(dev, None | Some("bn*" | "bn+"))
+        };
+        let state = field("--state", "--ctstate")
+            .or_else(|| {
+                words
+                    .windows(3)
+                    .find(|w| w[..2] == ["ct", "state"])
+                    .map(|w| w[2])
+            })
+            .unwrap_or_default();
+        let established = state.contains("established") || state.contains("ESTABLISHED");
+        out |= (src.is_some() || from.is_some())
+            && dst.is_none()
+            && vm(src, from)
+            && to.is_none_or(|d| d == up)
+            && (state.is_empty() || state.contains("new") || state.contains("NEW"));
+        back |= (dst.is_some() || to.is_some() || established)
+            && src.is_none()
+            && (state.is_empty() || established)
+            && vm(dst, to)
+            && from.is_none_or(|d| d == up);
+    }
+    (!(out && back)).then_some(if docker { Docker } else { Firewall })
+}
+
+fn forward_drop(
+    nft: &str,
+    iptables: &str,
+    subnet: &str,
+    up: &str,
+    ufw_ok: bool,
+) -> Option<ForwardDrop> {
+    // A quoted comment can itself contain "chain", a jump or a verdict.
+    let plain;
+    let nft = if nft.contains(" comment \"") {
+        plain = nft
+            .lines()
+            .map(|l| l.split_once(" comment \"").map_or(l, |(r, _)| r))
+            .collect::<Vec<_>>()
+            .join("\n");
+        &plain
+    } else {
+        nft
+    };
+    // nft can name a forward chain anything, including in an inet table.
+    for table in nft.split("\n}").map(str::trim) {
+        if !table.starts_with("table ip ") && !table.starts_with("table inet ") {
+            continue;
+        }
+        let chains = table.split("chain ").skip(1);
+        for chain in chains
+            .clone()
+            .filter(|c| c.contains("hook forward ") && c.contains("policy drop;"))
+        {
+            let user = chains
+                .clone()
+                .find(|c| c.starts_with("DOCKER-USER {"))
+                .unwrap_or_default();
+            if let Some(drop) = chain_drop(chain.lines(), user.lines(), subnet, up, ufw_ok) {
+                return Some(drop);
+            }
+        }
+    }
+    // iptables-legacy rules aren't visible to nft.
+    if iptables.lines().any(|l| l == "-P FORWARD DROP") {
+        // iptables -S renders the same comments before the jump.
+        fn uncomment(rule: &str) -> &str {
+            let Some(rest) = rule.strip_prefix("-m comment --comment ") else {
+                return rule;
+            };
+            if let Some(quoted) = rest.strip_prefix('"') {
+                quoted.split_once("\" ").map_or(rule, |(_, r)| r)
+            } else {
+                rest.split_once(' ').map_or(rule, |(_, r)| r)
+            }
+        }
+        let forward = iptables
+            .lines()
+            .filter_map(|l| l.strip_prefix("-A FORWARD "));
+        let user = iptables
+            .lines()
+            .filter_map(|l| l.strip_prefix("-A DOCKER-USER "));
+        return chain_drop(
+            forward.map(uncomment),
+            user.map(uncomment),
+            subnet,
+            up,
+            ufw_ok,
         );
     }
+    None
+}
+
+pub(crate) fn forwarding_warning(cfg: &Config) -> Option<String> {
+    let s = &cfg.net.subnet;
+    let up = cfg.uplink().unwrap_or_else(|_| "UPLINK".into());
+    // Keep conntrack state names (numeric output turns established into 0x2).
+    let nft = run_ok("nft", &["-t", "list", "ruleset"]).unwrap_or_default();
+    let iptables = run_ok("iptables", &["-S"]).unwrap_or_default();
+    let ufw_ok = (nft.contains("ufw-before-forward") || iptables.contains("ufw-before-forward"))
+        && matches!(net::ufw_rule_missing(cfg), Ok(None))
+        && run_ok("ufw", &["status"]).is_some_and(|s| s.contains("Status: active"));
+    let drop = forward_drop(&nft, &iptables, s, &up, ufw_ok)?;
+    let hint = match drop {
+        ForwardDrop::Docker => format!(
+            "allow it in docker's DOCKER-USER chain:\n  iptables -I DOCKER-USER -s {s} -o {up} -j ACCEPT\n  iptables -I DOCKER-USER -d {s} -i {up} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT"
+        ),
+        ForwardDrop::Firewall => format!(
+            "allow forwarding from {s} out on {up} and established replies in your firewall"
+        ),
+    };
+    Some(format!(
+        "the FORWARD policy is DROP and may block --net web. {hint}"
+    ))
 }
 
 fn existing_parent(p: &Path) -> String {
@@ -885,6 +1046,99 @@ fn run_ok(cmd: &str, args: &[&str]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn docker_forward_needs_both_directions_for_the_configured_subnet() {
+        let check = |rules: &str| forward_drop(rules, "", "10.1.0.0/24", "eth0", false);
+        let rules = r#"table ip filter {
+            chain FORWARD {
+                type filter hook forward priority filter; policy drop;
+                counter packets 0 bytes 0 jump DOCKER-USER comment "jump to chain docker"
+            }
+            chain DOCKER-USER {
+                ip saddr 10.1.0.0/24 oifname "eth0" accept
+                iifname "eth0" ip daddr 10.1.0.0/24 ct state related,established accept
+            }
+        }"#;
+        assert_eq!(check(rules), None);
+        assert_eq!(
+            check(&rules.replace("jump DOCKER-USER", "jump DOCKER-USER\ndrop")),
+            None
+        );
+        assert_eq!(
+            check(&rules.replace("jump DOCKER-USER", "")),
+            Some(ForwardDrop::Firewall)
+        );
+        for partial in [
+            rules.replace(
+                "DOCKER-USER {",
+                "DOCKER-USER {\ncounter packets 1 bytes 84 return comment \"done\"",
+            ),
+            rules.replace("eth0", "eth1"),
+            rules.replace("accept", "drop"),
+            rules.replace("saddr 10.1", "saddr 10.2"),
+            rules.replace("daddr 10.1", "daddr 10.2"),
+        ] {
+            assert_eq!(check(&partial), Some(ForwardDrop::Docker));
+        }
+    }
+
+    #[test]
+    fn ufw_cannot_allow_a_separate_forward_chain() {
+        let ufw = "-P FORWARD DROP\n-A FORWARD -j ufw-before-forward";
+        let check = |nft: &str| forward_drop(nft, ufw, "10.1.0.0/24", "eth0", true);
+        assert_eq!(check(""), None);
+        let nft = "table inet host {\n chain route {\n type filter hook forward priority 0; policy drop;\n";
+        assert_eq!(check(nft), Some(ForwardDrop::Firewall));
+    }
+
+    #[test]
+    fn native_nft_forward_policy_and_tap_rules() {
+        let check = |rules: &str| forward_drop(rules, "", "10.1.0.0/24", "eth0", false);
+        let drop = "table inet host {\n chain route {\n type filter hook forward priority 0; policy drop;\n";
+        assert_eq!(check(drop), Some(ForwardDrop::Firewall));
+        assert_eq!(check(&drop.replace("inet", "ip6")), None);
+        assert_eq!(check(&drop.replace("drop", "accept")), None);
+        assert_eq!(
+            check(&format!(
+                "{drop}iifname \"bn*\" accept\nct state established accept\n"
+            )),
+            None
+        );
+    }
+
+    #[test]
+    fn legacy_iptables_without_nft() {
+        let check = |rules: &str| forward_drop("", rules, "10.1.0.0/24", "eth0", false);
+        let drop = "-P FORWARD DROP\n-A FORWARD -m comment --comment \"jump to docker\" -j DOCKER-USER\n-A DOCKER-USER -i docker0 -j ACCEPT\n";
+        assert_eq!(check(drop), Some(ForwardDrop::Docker));
+        let one_way = format!(
+            "{drop}-A FORWARD -s 10.1.0.0/24 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT"
+        );
+        assert_eq!(check(&one_way), Some(ForwardDrop::Docker));
+        assert_eq!(
+            check(&format!(
+                "{one_way}\n-A FORWARD -m conntrack --ctstate ESTABLISHED -j ACCEPT"
+            )),
+            None
+        );
+        assert_eq!(
+            check(&format!(
+                "{one_way}\n-A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT"
+            )),
+            None
+        );
+        let allow = "-A DOCKER-USER -s 10.1.0.0/24 -o eth0 -j ACCEPT\n-A DOCKER-USER -d 10.1.0.0/24 -i eth0 -j ACCEPT";
+        assert_eq!(check(&format!("{drop}{allow}")), None);
+        assert_eq!(check(&format!("{drop}-A FORWARD -j DROP\n{allow}")), None);
+        assert_eq!(
+            check(&format!(
+                "{drop}-A DOCKER-USER -m comment --comment done -j RETURN\n{allow}"
+            )),
+            Some(ForwardDrop::Docker)
+        );
+        assert_eq!(check(""), None);
+    }
 
     #[test]
     fn seccomp_check_passes() {

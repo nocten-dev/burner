@@ -61,6 +61,7 @@ check "  suggests a local VM" grep -q 'burner run' /tmp/get.log
 
 # 1 fresh install with --allow
 check "fresh install with --allow alice" get v0.3.1 --allow alice
+check "  ordinary ready message" grep -q 'is ready (' /tmp/get.log
 check "the release's SHA256SUMS is kept in /var/lib/burner" cmp /var/lib/burner/SHA256SUMS /rel/v0.3.1/SHA256SUMS
 check "current is v0.3.1" test "$(readlink $S/current)" = burner-v0.3.1-$A-linux
 check "alpine came from burner setup, against the kept sums" grep -qx kept /var/lib/burner/images/alpine/rootfs.ext4
@@ -109,7 +110,11 @@ check "  says so" grep -q 'VMs are running, so the images stay' /tmp/get.log
 check "  and leaves them marked" test -e "$S/.refresh-images"
 rm -f /tmp/fake-vm
 : > /tmp/fake-burner.calls
+touch /tmp/forward-drop
 check "get.sh again once they've stopped" get v0.3.2
+rm -f /tmp/forward-drop
+check "  warns about web access" grep -q 'FORWARD.*DROP.*--net web' /tmp/get.log
+check "  only promises offline VMs" grep -q 'is ready for offline VMs only' /tmp/get.log
 check "  brings alpine up to the new release" grep -qx 'setup alpine' /tmp/fake-burner.calls
 check "current v0.3.2, previous v0.3.1" test "$(readlink $S/current) $(readlink $S/previous)" = "burner-v0.3.2-$A-linux burner-v0.3.1-$A-linux"
 check "the rule follows the upgrade, alice still in it" grep -qx '# users: alice' $R

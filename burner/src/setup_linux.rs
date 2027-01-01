@@ -187,6 +187,12 @@ pub(super) fn setup(cfg: &Config, a: SetupArgs) -> Result<ExitCode> {
         }
         println!("sudo burner doctor checks the rest");
     }
+    if let Some(warning) = crate::doctor::forwarding_warning(cfg) {
+        json::warn(
+            Kind::Net,
+            format!("offline VMs are unaffected, but {warning}"),
+        );
+    }
     Ok(json::reply("setup", 0, Some(res)))
 }
 
