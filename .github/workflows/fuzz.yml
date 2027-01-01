@@ -91,7 +91,7 @@ jobs:
         with:
           persist-credentials: false
       # burner links libkrun on a mac
-      - run: brew update --quiet && brew install libkrun
+      - run: brew update --quiet && brew install libkrun@1
       - name: toolchain and cargo-fuzz
         run: |
           nightly=$(cat fuzz/nightly)

@@ -10,6 +10,7 @@ class Burner < Formula
   version "0.4.3"
   sha256 "d083984e3cdd8431762560cda6ee79ac51ecc377833d1e74425405e0dfcf3826"
   license any_of: ["MIT", "Apache-2.0"]
+  revision 1
 
   head do
     url "https://github.com/nocten-dev/burner.git", branch: "main"
@@ -20,7 +21,7 @@ class Burner < Formula
   depends_on arch: :arm64
   # mkfs.ext4 for each VM's scratch disk
   depends_on "e2fsprogs"
-  depends_on "libkrun"
+  depends_on "libkrun@1"
   depends_on macos: :sequoia
 
   # what burner setup installs. pinned here in the tap, so assets swapped on
@@ -39,24 +40,24 @@ class Burner < Formula
   end
 
   def install
-    # libkrun is the VM boundary. homebrew can't put a version bound on a
-    # dependency, so the oldest one burner was tested with is checked here
-    # (burner doctor warns about an older one too)
+    # libkrun@1 pins the ABI. check the oldest tested minor version too.
     libkrun_min = Version.new("1.19.0")
-    if Formula["libkrun"].version < libkrun_min
-      odie "burner needs libkrun #{libkrun_min} or newer: brew upgrade libkrun"
+    if Formula["libkrun@1"].version < libkrun_min
+      odie "burner needs libkrun #{libkrun_min} or newer: brew upgrade libkrun@1"
     end
-    libkrun = "#{formula_opt_lib("libkrun")}/libkrun.1.dylib"
+    libkrun = "#{formula_opt_lib("libkrun@1")}/libkrun.1.dylib"
     if build.head?
-      ENV["LIBKRUN_LIB_DIR"] = formula_opt_lib("libkrun")
+      ENV["LIBKRUN_LIB_DIR"] = formula_opt_lib("libkrun@1")
       system "cargo", "install", *std_cargo_args(path: "burner")
       entitlements = "dist/macos/burner.entitlements"
     else
       bin.install "burner", "burner-tui"
       entitlements = "burner.entitlements"
-      # built against libkrun in /opt/homebrew, brew's prefix on apple silicon
-      built = "/opt/homebrew/opt/libkrun/lib/libkrun.1.dylib"
-      system "install_name_tool", "-change", built, libkrun, bin/"burner" if built != libkrun
+      # 0.4.3 linked the unversioned keg. newer builds use libkrun@1.
+      %w[libkrun libkrun@1].each do |keg|
+        built = "/opt/homebrew/opt/#{keg}/lib/libkrun.1.dylib"
+        system "install_name_tool", "-change", built, libkrun, bin/"burner" if built != libkrun
+      end
     end
     # hypervisor.framework only makes VMs for a binary signed with this entitlement
     system "codesign", "--force", "--sign", "-", "--entitlements", entitlements, bin/"burner"

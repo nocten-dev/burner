@@ -104,12 +104,12 @@ jobs:
             sudo apt-get install -y -qq zsh fish dash ksh
           else
             brew update --quiet
-            brew install libkrun fish
+            brew install libkrun@1 fish
             # the release checks the same pin. a homebrew bump shows up here
             # on main, not first at the tag
             . tools/pins
-            have=$(brew list --versions libkrun)
-            [ "$have" = "libkrun $LIBKRUN_VERSION" ] || { echo "homebrew has $have, tools/pins says $LIBKRUN_VERSION" >&2; exit 1; }
+            have=$(brew list --versions libkrun@1)
+            [ "$have" = "libkrun@1 $LIBKRUN_VERSION" ] || { echo "homebrew has $have, tools/pins says $LIBKRUN_VERSION" >&2; exit 1; }
           fi
       - run: cargo test --locked -p burnervm
       - run: cargo build --locked -p burnervm

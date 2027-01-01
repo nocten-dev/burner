@@ -85,7 +85,7 @@ pub fn run(cfg: &Config, config_path: &Path) -> Report {
                 Level::Warn,
                 "libkrun",
                 format!(
-                    "{} is older than {}, the oldest burner was tested with: brew upgrade libkrun ({path})",
+                    "{} is older than {}, the oldest burner was tested with: brew upgrade libkrun@1 ({path})",
                     dotted(v),
                     dotted(crate::krun::MIN_VERSION)
                 ),
@@ -99,7 +99,7 @@ pub fn run(cfg: &Config, config_path: &Path) -> Report {
         Err(e) => r.line(
             Level::Fail,
             "libkrun",
-            format!("{e}, brew reinstall libkrun"),
+            format!("{e}, brew reinstall libkrun@1"),
         ),
     }
     let mkfs = crate::run::mkfs_bin();
