@@ -216,8 +216,8 @@ inspect_mode() {
         # on the scratch disk is init's (stage 2 writes to /dev before its
         # devtmpfs is there). what the helper says on stderr goes to the
         # console: an inspector's result carries no error file
-        "$GUEST" inspect --upper /overlay/upper --lower / --out "$R/files" \
-            --job-user "$user" \
+        # older helpers ignore the environment variable but reject unknown flags
+        BURNER_JOB_USER=$user "$GUEST" inspect --upper /overlay/upper --lower / --out "$R/files" \
             --skip /dev --skip /proc --skip /sys ${dns:+--resolv "$(hexof "$resolv")"} \
             ${ca:+--ca "$(hexof "$ca")"}
     fi

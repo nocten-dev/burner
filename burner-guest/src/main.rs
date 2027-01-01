@@ -48,7 +48,7 @@ fn usage() -> ExitCode {
        burner-guest reboot-guard FILE -- CMD...
        burner-guest halt-watch -- CMD...
        burner-guest running [PID]
-       burner-guest inspect --upper U --lower L --out F [--job-user USER] [--skip PATH]... [--resolv HEX] [--ca HEX]
+       burner-guest inspect --upper U --lower L --out F [--skip PATH]... [--resolv HEX] [--ca HEX]
        burner-guest check"
     );
     ExitCode::from(2)
