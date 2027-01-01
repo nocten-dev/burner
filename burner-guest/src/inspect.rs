@@ -1,4 +1,4 @@
-//! `inspect --upper U --lower L --out F [--skip PATH]... [--resolv HEX] [--ca HEX]`:
+//! `inspect --upper U --lower L --out F [--job-user USER] [--skip PATH]... [--resolv HEX] [--ca HEX]`:
 //! the inspector VM's walk of the job's overlay upper dir. it runs after the
 //! job VM stopped, with the job's scratch disk mounted read-only at U and
 //! the pristine image as L, and lists what the job created, changed and
@@ -69,6 +69,7 @@ pub struct Args {
     pub upper: OsString,
     pub lower: OsString,
     pub out: OsString,
+    pub job_owner: (u32, u32),
     pub skip: Vec<Vec<u8>>,
     pub resolv: Option<Vec<u8>>,
     /// the run's CA as init installed it (--net fake)
@@ -117,6 +118,7 @@ fn skip_path(p: &[u8]) -> Option<Vec<u8>> {
 pub fn parse_args(args: &[OsString]) -> Option<Args> {
     let (mut upper, mut lower, mut out, mut resolv, mut ca) = (None, None, None, None, None);
     let mut skip = Vec::new();
+    let mut job_user = None;
     let mut it = args.iter();
     while let Some(flag) = it.next() {
         let v = it.next()?;
@@ -125,6 +127,7 @@ pub fn parse_args(args: &[OsString]) -> Option<Args> {
             "--upper" => once(&mut upper),
             "--lower" => once(&mut lower),
             "--out" => once(&mut out),
+            "--job-user" => once(&mut job_user),
             "--skip" => {
                 skip.push(skip_path(v.as_bytes())?);
                 true
@@ -141,6 +144,12 @@ pub fn parse_args(args: &[OsString]) -> Option<Args> {
         upper: upper?,
         lower: lower?,
         out: out?,
+        job_owner: match job_user.as_deref() {
+            None => (0, 0),
+            Some(u) if u == "root" => (0, 0),
+            Some(u) if u == "burner" => (1000, 1000),
+            _ => return None,
+        },
         skip,
         resolv,
         ca,
@@ -346,7 +355,7 @@ pub fn end_line(s: &Summary, d: Duration) -> String {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: burner-guest inspect --upper U --lower L --out F [--skip PATH]... [--resolv HEX] [--ca HEX]"
+        "usage: burner-guest inspect --upper U --lower L --out F [--job-user USER] [--skip PATH]... [--resolv HEX] [--ca HEX]"
     );
     ExitCode::from(2)
 }
@@ -691,6 +700,7 @@ pub mod walk {
         lower: Vec<u8>,
         udev: u64,
         ldev: u64,
+        job_owner: (u32, u32),
         skip: HashSet<Vec<u8>>,
         resolv: Option<&'a [u8]>,
         ca: Option<&'a [u8]>,
@@ -1024,8 +1034,12 @@ pub mod walk {
                 lower_dir: false,
                 opaque: false,
             };
-            // init creates these dirs. putting them in SKIP would hide the job's files too
-            if lm.is_none() && matches!(path.as_slice(), b"/work" | b"/out") {
+            // only as init left them. SKIP would hide the job's files inside too
+            if lm.is_none()
+                && matches!(path.as_slice(), b"/work" | b"/out")
+                && now.mode == 0o755
+                && (now.uid, now.gid) == self.job_owner
+            {
                 return sub;
             }
             let entry = |change, was, what| Entry {
@@ -1199,6 +1213,7 @@ pub mod walk {
             lower,
             udev,
             ldev,
+            job_owner: a.job_owner,
             skip,
             resolv: a.resolv.as_deref(),
             ca: a.ca.as_deref(),
@@ -1264,6 +1279,12 @@ mod tests {
             parse_args(&os(&v))
         };
         assert!(with(&["--upper", "x"]).is_none());
+        assert_eq!(with(&[]).unwrap().job_owner, (0, 0));
+        assert_eq!(
+            with(&["--job-user", "burner"]).unwrap().job_owner,
+            (1000, 1000)
+        );
+        assert!(with(&["--job-user", "other"]).is_none());
         assert!(with(&["--resolv", "6"]).is_none());
         assert!(with(&["--resolv", "zz"]).is_none());
         assert!(with(&["--resolv", "00", "--resolv", "00"]).is_none());
@@ -1441,7 +1462,10 @@ mod linux_tests {
         }
 
         fn args(&self) -> Args {
+            use std::os::unix::fs::MetadataExt;
+            let owner = fs::metadata(&self.0).unwrap();
             Args {
+                job_owner: (owner.uid(), owner.gid()),
                 upper: self.0.join("upper").into(),
                 lower: self.0.join("lower").into(),
                 out: self.0.join("files").into(),
@@ -1647,6 +1671,21 @@ mod linux_tests {
         for path in [b"/work/file".as_slice(), b"/out/work", b"/out/work/file"] {
             assert_eq!(find(&lines, path).unwrap()[1], "created");
         }
+    }
+
+    #[test]
+    fn walk_keeps_edits_to_inits_dirs() {
+        let t = Tree::new();
+        mkdir(&t.u("work"), 0o700);
+        mkdir(&t.u("out"), 0o755);
+        let mut a = t.args();
+        run(&a, &Limits::default()).unwrap();
+        assert_eq!(find(&t.lines(), b"/work").unwrap()[3], "0700");
+
+        // the same /out, but not owned by the job user
+        a.job_owner.0 ^= 1;
+        run(&a, &Limits::default()).unwrap();
+        assert!(find(&t.lines(), b"/out").is_some());
     }
 
     #[test]
