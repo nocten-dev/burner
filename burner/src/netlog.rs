@@ -1699,8 +1699,12 @@ pub fn summary_lines(log: &NetLog) -> Vec<String> {
     }
     head += &format!(" (burner log {} for all of it)", log.id);
     let mut out = vec![head];
-    if let Some(r) = reached(log) {
+    let (reached, attempted) = connection_names(log);
+    if let Some(r) = reached {
         out.push(format!("  reached: {r}"));
+    }
+    if let Some(a) = attempted {
+        out.push(format!("  attempted: {a}"));
     }
     let mut blocked: Vec<&Event> = log
         .events
@@ -1741,23 +1745,27 @@ pub fn summary_lines(log: &NetLog) -> Vec<String> {
     out.into_iter().map(|l| sanitize(&l)).collect()
 }
 
-/// names shown on the reached line, and how long it gets
+/// names shown per destination line, and how long it gets
 const REACHED_NAMES: usize = 3;
 const REACHED_WIDTH: usize = 60;
 
-/// where the run went: the allowed connections' names (the address when
-/// there's none), in the order they were first seen. every name a row has:
-/// one address behind a CDN can stand for several hosts the run reached.
-/// None when nothing was allowed out
-fn reached(log: &NetLog) -> Option<String> {
+/// An allowed attempt isn't a connection until the far end answers.
+/// Show each name once, as reached if any of its addresses answered.
+fn connection_names(log: &NetLog) -> (Option<String>, Option<String>) {
     let mut rows: Vec<&Event> = log
         .events
         .iter()
         .filter(|e| e.verdict == Verdict::Allowed && e.kind == Kind::Conn)
         .collect();
     rows.sort_by(|a, b| a.t.total_cmp(&b.t));
-    let mut names: Vec<String> = Vec::new();
+    let mut reached = Vec::new();
+    let mut attempted = Vec::new();
     for e in rows {
+        let names = if e.outcome == Some(Outcome::Answered) {
+            &mut reached
+        } else {
+            &mut attempted
+        };
         let row = if e.names.is_empty() {
             vec![e.dst.to_string()]
         } else {
@@ -1769,6 +1777,11 @@ fn reached(log: &NetLog) -> Option<String> {
             }
         }
     }
+    attempted.retain(|n| !reached.contains(n));
+    (format_names(&reached), format_names(&attempted))
+}
+
+fn format_names(names: &[String]) -> Option<String> {
     let cut = |n: &str| -> String {
         if n.chars().count() > REACHED_WIDTH {
             n.chars().take(REACHED_WIDTH - 3).collect::<String>() + "..."
@@ -1778,7 +1791,7 @@ fn reached(log: &NetLog) -> Option<String> {
     };
     let mut shown: Vec<String> = Vec::new();
     let mut width = 0;
-    for n in &names {
+    for n in names {
         let n = cut(n);
         if !shown.is_empty()
             && (shown.len() == REACHED_NAMES || width + 2 + n.len() > REACHED_WIDTH)
@@ -2546,16 +2559,18 @@ mod tests {
             l[0],
             "net web: 3 connections out, 3 blocked (5 attempts), 2 dns lookups (burner log burner-3fa1c2 for all of it)"
         );
-        assert_eq!(l[1], "  reached: pypi.org, 140.82.112.3");
+        // pypi.org answered on one address and refused on another.
+        assert_eq!(l[1], "  reached: pypi.org");
+        assert_eq!(l[2], "  attempted: 140.82.112.3");
         assert_eq!(
-            l[2],
+            l[3],
             "  blocked  tcp 192.168.1.1:22          your lan (192.168.1.0/24 on eth0)   x3"
         );
-        assert!(l[3].starts_with("  blocked  tcp 169.254.169.254:80      cloud metadata"));
+        assert!(l[4].starts_with("  blocked  tcp 169.254.169.254:80      cloud metadata"));
         assert!(
-            l[4].starts_with("  blocked  dns 8.8.8.8 evil.example A  not one of net.resolvers")
+            l[5].starts_with("  blocked  dns 8.8.8.8 evil.example A  not one of net.resolvers")
         );
-        assert_eq!(l.len(), 5);
+        assert_eq!(l.len(), 6);
         let t = table(&sample());
         assert!(t.starts_with("net web, 14.0s, log complete\n"), "{t}");
         assert!(t.contains("pypi.org A"), "{t}");
@@ -2793,17 +2808,39 @@ mod tests {
     }
 
     #[test]
+    fn only_answered_connections_are_reached() {
+        let mut log = sample();
+        log.events.retain(|e| e.outcome == Some(Outcome::NoAnswer));
+        log.summary = Summary {
+            allowed: 3,
+            ..Summary::default()
+        };
+        log.events[0].names = vec!["example.com".into()];
+        log.events[0].count = 3;
+        for outcome in [
+            Some(Outcome::NoAnswer),
+            Some(Outcome::Timeout),
+            Some(Outcome::Refused),
+            None,
+        ] {
+            log.events[0].outcome = outcome;
+            assert_eq!(&summary_lines(&log)[1..], ["  attempted: example.com"]);
+        }
+        log.events[0].outcome = Some(Outcome::Answered);
+        assert_eq!(&summary_lines(&log)[1..], ["  reached: example.com"]);
+    }
+
+    #[test]
     fn reached_names() {
         let log = sample();
-        assert_eq!(summary_lines(&log)[1], "  reached: pypi.org, 140.82.112.3");
         let mut big = log.clone();
         big.events
             .retain(|e| e.verdict != Verdict::Allowed || e.kind != Kind::Conn);
-        assert!(reached(&big).is_none());
+        assert_eq!(connection_names(&big), (None, None));
         let row = log
             .events
             .iter()
-            .find(|e| e.kind == Kind::Conn && e.verdict == Verdict::Allowed)
+            .find(|e| e.kind == Kind::Conn && e.outcome == Some(Outcome::Answered))
             .unwrap();
         for i in 0..6u8 {
             let mut e = row.clone();
@@ -2822,26 +2859,25 @@ mod tests {
         shared.names = vec!["n0.example".into(), "cdn.example".into()];
         let mut two = big.clone();
         two.events.push(shared);
-        assert!(
-            reached(&two)
-                .unwrap()
-                .starts_with("n0.example, cdn.example, n1.example"),
-            "{:?}",
-            reached(&two)
+        let (reached, attempted) = connection_names(&two);
+        assert_eq!(attempted, None);
+        assert_eq!(
+            reached.unwrap(),
+            "n0.example, cdn.example, n1.example, +4 more"
         );
         let mut dup = row.clone();
         dup.t = 9.0;
         dup.names = vec!["n0.example".into()];
         big.events.push(dup);
         assert_eq!(
-            reached(&big).unwrap(),
+            connection_names(&big).0.unwrap(),
             "n0.example, n1.example, 1.1.1.2, +3 more"
         );
         let mut long = row.clone();
         long.t = -1.0;
         long.names = vec!["x".repeat(300)];
         big.events.push(long);
-        let r = reached(&big).unwrap();
+        let r = connection_names(&big).0.unwrap();
         assert_eq!(r, format!("{}..., +6 more", "x".repeat(57)));
     }
 
