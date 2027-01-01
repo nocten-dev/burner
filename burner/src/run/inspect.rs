@@ -184,9 +184,12 @@ fn cleanup(cfg: &Config, name: &str) {
     let _ = (cfg, name);
 }
 
-fn boot_line(console: &str, token: &str, dns: &str) -> String {
+fn boot_line(console: &str, token: &str, dns: &str, user: bool) -> String {
     let boot = launch::boot_line(console, token);
-    format!("{boot} burner.proto={GUEST_PROTO} burner.inspect=files burner.limit={GUEST_SECS}{dns}")
+    let user = if user { " burner.user=1" } else { "" };
+    format!(
+        "{boot} burner.proto={GUEST_PROTO} burner.inspect=files burner.limit={GUEST_SECS}{dns}{user}"
+    )
 }
 
 /// the inspector's job disk: nothing on it but the run's CA, where a
@@ -248,7 +251,7 @@ fn launch_vm(
     };
     let mem = MEM_MIB.min(p.mem_mib);
     let vmcfg = json!({
-        "boot-source": {"kernel_image_path": "vmlinux", "boot_args": boot_line("ttyS0", &token, dns)},
+        "boot-source": {"kernel_image_path": "vmlinux", "boot_args": boot_line("ttyS0", &token, dns, p.user)},
         "drives": [drive("rootfs", "rootfs.ext4", true), drive("scratch", "scratch.ext4", true),
                    drive("job", "job.tar", true), drive("result", "result.raw", false)],
         "machine-config": {"vcpu_count": 1, "mem_size_mib": mem},
@@ -385,7 +388,7 @@ fn launch_vm(
             .arg(&raw)
             .args(["--cpus", "1"])
             .args(["--mem", &MEM_MIB.min(p.mem_mib).to_string()])
-            .args(["--cmdline", &boot_line("hvc0", &token, dns)])
+            .args(["--cmdline", &boot_line("hvc0", &token, dns, p.user)])
             .args(["--until", &format!("{until:.1}")])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -410,13 +413,15 @@ mod tests {
 
     #[test]
     fn boot_lines() {
-        let l = boot_line("ttyS0", "abc", " burner.dns=1.1.1.1");
+        let l = boot_line("ttyS0", "abc", " burner.dns=1.1.1.1", false);
+        assert!(!l.contains("burner.user"));
         assert!(l.contains(" burner.inspect=files burner.limit=80 burner.dns=1.1.1.1"));
         assert!(
             l.contains(&format!("burner.proto={GUEST_PROTO} ")) && !l.contains("burner.report")
         );
         assert!(!l.contains("arm64.nosve"));
-        let mac = boot_line("hvc0", "abc", "");
+        let mac = boot_line("hvc0", "abc", "", true);
         assert!(mac.contains(" arm64.nosve root=/dev/vda ro init="));
+        assert!(mac.contains(" burner.user=1"));
     }
 }

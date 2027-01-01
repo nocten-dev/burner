@@ -187,6 +187,9 @@ inspect_mode() {
     mount -t tmpfs -o size=64m,mode=0700 tmpfs /tmp || halt
     R=/tmp/r/result; mkdir -p "$R"
     echo 2 > "$R/proto"
+    # the owner init gave /work and /out before starting the job
+    user=root
+    grep -q 'burner\.user=1' /proc/cmdline && user=burner
     # the resolv.conf init wrote for the job, so the list can leave it out
     dns=$(sed -n 's/.*burner\.dns=\([0-9.,]*\).*/\1/p' /proc/cmdline)
     resolv=""
@@ -213,7 +216,8 @@ inspect_mode() {
         # on the scratch disk is init's (stage 2 writes to /dev before its
         # devtmpfs is there). what the helper says on stderr goes to the
         # console: an inspector's result carries no error file
-        "$GUEST" inspect --upper /overlay/upper --lower / --out "$R/files" \
+        # older helpers ignore the environment variable but reject unknown flags
+        BURNER_JOB_USER=$user "$GUEST" inspect --upper /overlay/upper --lower / --out "$R/files" \
             --skip /dev --skip /proc --skip /sys ${dns:+--resolv "$(hexof "$resolv")"} \
             ${ca:+--ca "$(hexof "$ca")"}
     fi

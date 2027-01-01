@@ -69,6 +69,7 @@ pub struct Args {
     pub upper: OsString,
     pub lower: OsString,
     pub out: OsString,
+    pub job_owner: (u32, u32),
     pub skip: Vec<Vec<u8>>,
     pub resolv: Option<Vec<u8>>,
     /// the run's CA as init installed it (--net fake)
@@ -141,6 +142,7 @@ pub fn parse_args(args: &[OsString]) -> Option<Args> {
         upper: upper?,
         lower: lower?,
         out: out?,
+        job_owner: (0, 0),
         skip,
         resolv,
         ca,
@@ -359,9 +361,12 @@ pub fn main(_args: &[OsString]) -> ExitCode {
 
 #[cfg(target_os = "linux")]
 pub fn main(args: &[OsString]) -> ExitCode {
-    let Some(a) = parse_args(args) else {
+    let Some(mut a) = parse_args(args) else {
         return usage();
     };
+    if std::env::var("BURNER_JOB_USER").as_deref() == Ok("burner") {
+        a.job_owner = (1000, 1000);
+    }
     match walk::run(&a, &Limits::default()) {
         Ok(_) => ExitCode::SUCCESS,
         Err(()) => ExitCode::from(1),
@@ -691,6 +696,7 @@ pub mod walk {
         lower: Vec<u8>,
         udev: u64,
         ldev: u64,
+        job_owner: (u32, u32),
         skip: HashSet<Vec<u8>>,
         resolv: Option<&'a [u8]>,
         ca: Option<&'a [u8]>,
@@ -1024,6 +1030,14 @@ pub mod walk {
                 lower_dir: false,
                 opaque: false,
             };
+            // only as init left them. SKIP would hide the job's files inside too
+            if lm.is_none()
+                && matches!(path.as_slice(), b"/work" | b"/out")
+                && now.mode == 0o755
+                && (now.uid, now.gid) == self.job_owner
+            {
+                return sub;
+            }
             let entry = |change, was, what| Entry {
                 change,
                 now,
@@ -1195,6 +1209,7 @@ pub mod walk {
             lower,
             udev,
             ldev,
+            job_owner: a.job_owner,
             skip,
             resolv: a.resolv.as_deref(),
             ca: a.ca.as_deref(),
@@ -1437,7 +1452,10 @@ mod linux_tests {
         }
 
         fn args(&self) -> Args {
+            use std::os::unix::fs::MetadataExt;
+            let owner = fs::metadata(&self.0).unwrap();
             Args {
+                job_owner: (owner.uid(), owner.gid()),
                 upper: self.0.join("upper").into(),
                 lower: self.0.join("lower").into(),
                 out: self.0.join("files").into(),
@@ -1624,6 +1642,52 @@ mod linux_tests {
         a.resolv = Some(b"nameserver 10.0.0.2\n".to_vec());
         run(&a, &Limits::default()).unwrap();
         assert_eq!(find(&t.lines(), b"/etc/resolv.conf").unwrap()[1], "created");
+    }
+
+    #[test]
+    fn walk_lists_the_contents_of_inits_work_and_out_dirs() {
+        let t = Tree::new();
+        mkdir(&t.u("work"), 0o755);
+        mkdir(&t.u("out"), 0o755);
+        let s = run(&t.args(), &Limits::default()).unwrap();
+        assert_eq!(s, Summary::default());
+        assert!(t.lines().is_empty());
+
+        write(&t.u("work/file"), b"input", 0o644);
+        write(&t.u("out/work/file"), b"output", 0o644);
+        let s = run(&t.args(), &Limits::default()).unwrap();
+        assert_eq!(s.listed, 3);
+        let lines = t.lines();
+        for path in [b"/work/file".as_slice(), b"/out/work", b"/out/work/file"] {
+            assert_eq!(find(&lines, path).unwrap()[1], "created");
+        }
+    }
+
+    #[test]
+    fn walk_keeps_edits_to_inits_dirs() {
+        let t = Tree::new();
+        mkdir(&t.u("work"), 0o700);
+        mkdir(&t.u("out"), 0o755);
+        let mut a = t.args();
+        run(&a, &Limits::default()).unwrap();
+        assert_eq!(find(&t.lines(), b"/work").unwrap()[3], "0700");
+
+        // the same /out, but not owned by the job user
+        a.job_owner.0 ^= 1;
+        run(&a, &Limits::default()).unwrap();
+        assert!(find(&t.lines(), b"/out").is_some());
+    }
+
+    #[test]
+    fn walk_keeps_changes_to_an_existing_work_dir_and_a_non_dir_out() {
+        let t = Tree::new();
+        mkdir(&t.l("work"), 0o755);
+        mkdir(&t.u("work"), 0o700);
+        write(&t.u("out"), b"file", 0o644);
+        run(&t.args(), &Limits::default()).unwrap();
+        let lines = t.lines();
+        assert_eq!(find(&lines, b"/work").unwrap()[1], "changed");
+        assert_eq!(find(&lines, b"/out").unwrap()[1], "created");
     }
 
     /// the run's CA files as init left them aren't the job's; any change
