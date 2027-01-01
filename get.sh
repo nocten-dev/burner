@@ -538,10 +538,14 @@ main() {
     fi
 
     # the first sentence of each doctor warning, doctor itself has the rest
-    warns=$(as_root /usr/local/bin/burner doctor 2>/dev/null | sed -n 's/^warn *[a-z]* *//p')
+    warns=$(as_root /usr/local/bin/burner doctor 2>/dev/null | sed -n '/^warn /p')
+    ready="is ready"
     if [ -n "$warns" ]; then
+        if printf '%s\n' "$warns" | grep -q '^warn *forwarding '; then
+            ready="is ready for offline VMs only"
+        fi
         printf '\n'
-        printf '%s\n' "$warns" | while read -r w; do
+        printf '%s\n' "$warns" | sed 's/^warn *[a-z]* *//' | while read -r w; do
             w=${w%%. *}
             [ "${#w}" -le 90 ] || w="$(printf '%.87s' "$w")..."
             warn "$w"
@@ -550,7 +554,7 @@ main() {
     fi
 
     took=$(($(date +%s) - start))
-    printf '\n  %sburner %s is ready%s %s(%ss)%s\n\n' "$B" "${version#v}" "$R" "$D" "$took" "$R"
+    printf '\n  %sburner %s %s%s %s(%ss)%s\n\n' "$B" "${version#v}" "$ready" "$R" "$D" "$took" "$R"
     printf '  %stry it%s\n' "$D" "$R"
     printf "    sudo burner run -- 'uname -a; cat /etc/alpine-release'\n"
     printf '    sudo burner shell alpine\n'
