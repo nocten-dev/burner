@@ -80,6 +80,9 @@ pub struct RunArgs {
     /// the full table, or nothing. it's kept either way (burner log)
     #[arg(long, value_enum, default_value_t = LogMode::Summary)]
     pub(super) log: LogMode,
+    /// skip the one-time feedback message after a successful local VM
+    #[arg(long)]
+    pub(super) no_feedback: bool,
     /// fail right away instead of queueing when every slot is taken
     #[arg(long)]
     no_wait: bool,
@@ -146,6 +149,9 @@ pub struct ShellArgs {
     /// the connection log when the shell ends: a summary, the full table, or nothing
     #[arg(long, value_enum, default_value_t = LogMode::Summary)]
     log: LogMode,
+    /// skip the one-time feedback message after a successful local VM
+    #[arg(long)]
+    no_feedback: bool,
     /// burner -H on the far end of ssh, see run. the ~ escape is the client's
     #[arg(long, hide = true, value_name = "PROTO:NONCE", value_parser = remote_nonce)]
     remote: Option<String>,
@@ -429,6 +435,7 @@ pub fn shell_run_args(a: &ShellArgs) -> RunArgs {
         status_fd: None,
         json_fd: a.json_fd,
         log: a.log,
+        no_feedback: a.no_feedback,
         no_wait: false,
         json_mark: a.json_mark.clone(),
         wait: a.wait.clone(),
