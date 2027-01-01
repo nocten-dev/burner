@@ -185,15 +185,8 @@ fn cleanup(cfg: &Config, name: &str) {
 }
 
 fn boot_line(console: &str, token: &str, dns: &str) -> String {
-    format!(
-        "console={console} reboot=k panic=1 pci=off quiet loglevel=1{} init=/sbin/burner-init \
-         burner.token={token} burner.proto={GUEST_PROTO} burner.inspect=files burner.limit={GUEST_SECS}{dns}",
-        if console == "hvc0" {
-            " root=/dev/vda ro"
-        } else {
-            ""
-        }
-    )
+    let boot = launch::boot_line(console, token);
+    format!("{boot} burner.proto={GUEST_PROTO} burner.inspect=files burner.limit={GUEST_SECS}{dns}")
 }
 
 /// the inspector's job disk: nothing on it but the run's CA, where a
@@ -422,6 +415,8 @@ mod tests {
         assert!(
             l.contains(&format!("burner.proto={GUEST_PROTO} ")) && !l.contains("burner.report")
         );
-        assert!(boot_line("hvc0", "abc", "").contains(" root=/dev/vda ro init="));
+        assert!(!l.contains("arm64.nosve"));
+        let mac = boot_line("hvc0", "abc", "");
+        assert!(mac.contains(" arm64.nosve root=/dev/vda ro init="));
     }
 }
