@@ -915,7 +915,14 @@ fn chain_drop<'a>(
         let vm = |addr: Option<&str>, dev: Option<&str>| {
             addr.is_none_or(|a| a == subnet) && matches!(dev, None | Some("bn*" | "bn+"))
         };
-        let state = field("state", "--ctstate").unwrap_or_default();
+        let state = field("--state", "--ctstate")
+            .or_else(|| {
+                words
+                    .windows(3)
+                    .find(|w| w[..2] == ["ct", "state"])
+                    .map(|w| w[2])
+            })
+            .unwrap_or_default();
         let established = state.contains("established") || state.contains("ESTABLISHED");
         out |= (src.is_some() || from.is_some())
             && dst.is_none()
@@ -1085,6 +1092,12 @@ mod tests {
         assert_eq!(
             check(&format!(
                 "{one_way}\n-A FORWARD -m conntrack --ctstate ESTABLISHED -j ACCEPT"
+            )),
+            None
+        );
+        assert_eq!(
+            check(&format!(
+                "{one_way}\n-A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT"
             )),
             None
         );
