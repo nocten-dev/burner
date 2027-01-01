@@ -1024,6 +1024,10 @@ pub mod walk {
                 lower_dir: false,
                 opaque: false,
             };
+            // init creates these dirs. putting them in SKIP would hide the job's files too
+            if lm.is_none() && matches!(path.as_slice(), b"/work" | b"/out") {
+                return sub;
+            }
             let entry = |change, was, what| Entry {
                 change,
                 now,
@@ -1624,6 +1628,37 @@ mod linux_tests {
         a.resolv = Some(b"nameserver 10.0.0.2\n".to_vec());
         run(&a, &Limits::default()).unwrap();
         assert_eq!(find(&t.lines(), b"/etc/resolv.conf").unwrap()[1], "created");
+    }
+
+    #[test]
+    fn walk_lists_the_contents_of_inits_work_and_out_dirs() {
+        let t = Tree::new();
+        mkdir(&t.u("work"), 0o755);
+        mkdir(&t.u("out"), 0o755);
+        let s = run(&t.args(), &Limits::default()).unwrap();
+        assert_eq!(s, Summary::default());
+        assert!(t.lines().is_empty());
+
+        write(&t.u("work/file"), b"input", 0o644);
+        write(&t.u("out/work/file"), b"output", 0o644);
+        let s = run(&t.args(), &Limits::default()).unwrap();
+        assert_eq!(s.listed, 3);
+        let lines = t.lines();
+        for path in [b"/work/file".as_slice(), b"/out/work", b"/out/work/file"] {
+            assert_eq!(find(&lines, path).unwrap()[1], "created");
+        }
+    }
+
+    #[test]
+    fn walk_keeps_changes_to_an_existing_work_dir_and_a_non_dir_out() {
+        let t = Tree::new();
+        mkdir(&t.l("work"), 0o755);
+        mkdir(&t.u("work"), 0o700);
+        write(&t.u("out"), b"file", 0o644);
+        run(&t.args(), &Limits::default()).unwrap();
+        let lines = t.lines();
+        assert_eq!(find(&lines, b"/work").unwrap()[1], "changed");
+        assert_eq!(find(&lines, b"/out").unwrap()[1], "created");
     }
 
     /// the run's CA files as init left them aren't the job's; any change
