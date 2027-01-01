@@ -857,6 +857,16 @@ fn allows_vms<'a>(rules: impl Iterator<Item = &'a str>, subnet: &str, up: &str) 
     for rule in rules {
         let rule = rule.split_once(" comment ").map_or(rule, |(r, _)| r);
         let words: Vec<_> = rule.split_whitespace().collect();
+        // Docker often ends DOCKER-USER with an unconditional RETURN.
+        // Appending a rule after it doesn't make that rule reachable.
+        if matches!(
+            words.as_slice(),
+            ["return" | "drop"]
+                | ["counter", "packets", _, "bytes", _, "return" | "drop"]
+                | ["-A", _, "-j", "RETURN" | "DROP"]
+        ) {
+            break;
+        }
         if !matches!(words.last(), Some(&"accept" | &"ACCEPT"))
             || words.contains(&"!")
             || words.contains(&"!=")
@@ -940,10 +950,11 @@ fn forward_drop(
             return None;
         }
         let docker = iptables.lines().any(|l| l == "-A FORWARD -j DOCKER-USER");
-        let rules = iptables.lines().filter(|l| {
-            l.starts_with("-A FORWARD ") || (docker && l.starts_with("-A DOCKER-USER "))
-        });
-        if !allows_vms(rules, subnet, up) {
+        let forward = iptables.lines().filter(|l| l.starts_with("-A FORWARD "));
+        let user = iptables
+            .lines()
+            .filter(|l| docker && l.starts_with("-A DOCKER-USER "));
+        if !allows_vms(forward.chain(user), subnet, up) {
             return Some(if docker { Docker } else { Firewall });
         }
     }
@@ -1011,6 +1022,10 @@ mod tests {
             Some(ForwardDrop::Firewall)
         );
         for partial in [
+            rules.replace(
+                "DOCKER-USER {",
+                "DOCKER-USER {\ncounter packets 1 bytes 84 return",
+            ),
             rules.replace("eth0", "eth1"),
             rules.replace("accept", "drop"),
             rules.replace("saddr 10.1", "saddr 10.2"),
@@ -1060,11 +1075,11 @@ mod tests {
             )),
             None
         );
+        let allow = "-A DOCKER-USER -s 10.1.0.0/24 -o eth0 -j ACCEPT\n-A DOCKER-USER -d 10.1.0.0/24 -i eth0 -j ACCEPT";
+        assert_eq!(check(&format!("{drop}{allow}")), None);
         assert_eq!(
-            check(&format!(
-                "{drop}-A DOCKER-USER -s 10.1.0.0/24 -o eth0 -j ACCEPT\n-A DOCKER-USER -d 10.1.0.0/24 -i eth0 -j ACCEPT"
-            )),
-            None
+            check(&format!("{drop}-A DOCKER-USER -j RETURN\n{allow}")),
+            Some(ForwardDrop::Docker)
         );
         assert_eq!(check(""), None);
     }
