@@ -106,7 +106,7 @@ yes_to() { # prompt
 need_root() {
     if [ "$(id -u)" != 0 ]; then
         command -v sudo >/dev/null 2>&1 || die "run this as root, or install sudo"
-        sudo -v || die "burner installs as root, and sudo said no"
+        sudo -n true 2>/dev/null || sudo -v || die "burner installs as root, and sudo said no"
     fi
 }
 
