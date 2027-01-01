@@ -849,24 +849,53 @@ fn services(r: &mut Report, cfg: &Config) {
     }
 }
 
+#[derive(Debug, PartialEq)]
+enum ForwardDrop {
+    Docker,
+    Firewall,
+}
+
 /// A host firewall can still drop packets accepted by burner's own table.
 /// Recognize the usual subnet or tap rules in both directions, not just
 /// an unrelated accept somewhere in the table. This isn't a connectivity test.
-fn allows_vms<'a>(rules: impl Iterator<Item = &'a str>, subnet: &str, up: &str) -> bool {
+fn chain_drop<'a>(
+    forward: impl Iterator<Item = &'a str> + Clone,
+    user: impl Iterator<Item = &'a str>,
+    subnet: &str,
+    up: &str,
+    ufw_ok: bool,
+) -> Option<ForwardDrop> {
+    use ForwardDrop::{Docker, Firewall};
+
+    // Stop each chain separately. A final DROP in FORWARD doesn't undo
+    // a jump before it; rules after DOCKER-USER's RETURN never run.
+    let reachable = |line: &&str| {
+        !matches!(
+            line.split_whitespace().collect::<Vec<_>>().as_slice(),
+            ["return" | "drop"]
+                | ["counter", "packets", _, "bytes", _, "return" | "drop"]
+                | ["-j", "RETURN" | "DROP"]
+        )
+    };
+    let forward = forward.take_while(reachable);
+    let jumps = |name| {
+        forward.clone().any(|line| {
+            let words: Vec<_> = line.split_whitespace().collect();
+            matches!(words.as_slice(),
+                ["-j" | "jump", target] |
+                ["counter", "packets", _, "bytes", _, "jump", target] if *target == name
+            )
+        })
+    };
+    if ufw_ok && jumps("ufw-before-forward") {
+        return None;
+    }
+    let docker = jumps("DOCKER-USER");
+    let rules = forward.chain(user.take_while(|line| docker && reachable(line)));
     let (mut out, mut back) = (false, false);
     for rule in rules {
         let rule = rule.split_once(" comment ").map_or(rule, |(r, _)| r);
         let words: Vec<_> = rule.split_whitespace().collect();
-        // Docker often ends DOCKER-USER with an unconditional RETURN.
-        // Appending a rule after it doesn't make that rule reachable.
-        if matches!(
-            words.as_slice(),
-            ["return" | "drop"]
-                | ["counter", "packets", _, "bytes", _, "return" | "drop"]
-                | ["-A", _, "-j", "RETURN" | "DROP"]
-        ) {
-            break;
-        }
         if !matches!(words.last(), Some(&"accept" | &"ACCEPT"))
             || words.contains(&"!")
             || words.contains(&"!=")
@@ -899,13 +928,7 @@ fn allows_vms<'a>(rules: impl Iterator<Item = &'a str>, subnet: &str, up: &str) 
             && vm(dst, to)
             && from.is_none_or(|d| d == up);
     }
-    out && back
-}
-
-#[derive(Debug, PartialEq)]
-enum ForwardDrop {
-    Docker,
-    Firewall,
+    (!(out && back)).then_some(if docker { Docker } else { Firewall })
 }
 
 fn forward_drop(
@@ -915,8 +938,6 @@ fn forward_drop(
     up: &str,
     ufw_ok: bool,
 ) -> Option<ForwardDrop> {
-    use ForwardDrop::{Docker, Firewall};
-
     // nft can name a forward chain anything, including in an inet table.
     for table in nft.split("\n}").map(str::trim) {
         if !table.starts_with("table ip ") && !table.starts_with("table inet ") {
@@ -927,36 +948,24 @@ fn forward_drop(
             .clone()
             .filter(|c| c.contains("hook forward ") && c.contains("policy drop;"))
         {
-            // A UFW route only covers the chain that actually jumps to UFW.
-            if ufw_ok && chain.contains("jump ufw-before-forward") {
-                continue;
-            }
-            let docker = chain.contains("jump DOCKER-USER");
             let user = chains
                 .clone()
-                .filter(|c| docker && c.starts_with("DOCKER-USER {"));
-            if !allows_vms(chain.lines().chain(user.flat_map(str::lines)), subnet, up) {
-                return Some(if docker { Docker } else { Firewall });
+                .find(|c| c.starts_with("DOCKER-USER {"))
+                .unwrap_or_default();
+            if let Some(drop) = chain_drop(chain.lines(), user.lines(), subnet, up, ufw_ok) {
+                return Some(drop);
             }
         }
     }
     // iptables-legacy rules aren't visible to nft.
     if iptables.lines().any(|l| l == "-P FORWARD DROP") {
-        if ufw_ok
-            && iptables
-                .lines()
-                .any(|l| l == "-A FORWARD -j ufw-before-forward")
-        {
-            return None;
-        }
-        let docker = iptables.lines().any(|l| l == "-A FORWARD -j DOCKER-USER");
-        let forward = iptables.lines().filter(|l| l.starts_with("-A FORWARD "));
+        let forward = iptables
+            .lines()
+            .filter_map(|l| l.strip_prefix("-A FORWARD "));
         let user = iptables
             .lines()
-            .filter(|l| docker && l.starts_with("-A DOCKER-USER "));
-        if !allows_vms(forward.chain(user), subnet, up) {
-            return Some(if docker { Docker } else { Firewall });
-        }
+            .filter_map(|l| l.strip_prefix("-A DOCKER-USER "));
+        return chain_drop(forward, user, subnet, up, ufw_ok);
     }
     None
 }
@@ -1018,6 +1027,10 @@ mod tests {
         }"#;
         assert_eq!(check(rules), None);
         assert_eq!(
+            check(&rules.replace("jump DOCKER-USER", "jump DOCKER-USER\ndrop")),
+            None
+        );
+        assert_eq!(
             check(&rules.replace("jump DOCKER-USER", "")),
             Some(ForwardDrop::Firewall)
         );
@@ -1077,6 +1090,7 @@ mod tests {
         );
         let allow = "-A DOCKER-USER -s 10.1.0.0/24 -o eth0 -j ACCEPT\n-A DOCKER-USER -d 10.1.0.0/24 -i eth0 -j ACCEPT";
         assert_eq!(check(&format!("{drop}{allow}")), None);
+        assert_eq!(check(&format!("{drop}-A FORWARD -j DROP\n{allow}")), None);
         assert_eq!(
             check(&format!("{drop}-A DOCKER-USER -j RETURN\n{allow}")),
             Some(ForwardDrop::Docker)
