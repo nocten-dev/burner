@@ -172,6 +172,12 @@ mac() {
         printf '  %sthe lima VM from burner 0.1.x is still there: limactl delete burnervm%s\n' "$D" "$R"
     fi
 
+    # a macOS VM without nested virtualization can still run burner -H.
+    if [ "$(sysctl -n kern.hv_support 2>/dev/null || :)" != 1 ]; then
+        warn "burner is installed, but this mac did not report hypervisor support for local VMs."
+        warn "in a VM, enable nested virtualization, or use burner -H HOST with a remote host."
+        return
+    fi
     took=$(($(date +%s) - start))
     printf '\n  %sburner %s is ready%s %s(%ss)%s\n\n' "$B" "${version:-}" "$R" "$D" "$took" "$R"
     printf '  %stry it%s\n' "$D" "$R"
