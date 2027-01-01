@@ -202,13 +202,13 @@ jobs:
             --profile minimal -c clippy,rustfmt
           # runners ship with brew's auto update off and an older formula list
           brew update --quiet
-          brew install libkrun
-          # the libkrun the mac kit was run against. homebrew only has its
-          # newest, so a bump there stops the release until tools/pins follows
+          brew install libkrun@1
+          # the libkrun the mac kit was run against. homebrew only has the
+          # newest 1.x, so a bump there stops the release until tools/pins follows
           . tools/pins
-          have=$(brew list --versions libkrun)
-          [ "$have" = "libkrun $LIBKRUN_VERSION" ] || { echo "homebrew has $have, tools/pins says $LIBKRUN_VERSION" >&2; exit 1; }
-          shasum -a 256 "$(brew --prefix)/opt/libkrun/lib/libkrun.1.dylib"
+          have=$(brew list --versions libkrun@1)
+          [ "$have" = "libkrun@1 $LIBKRUN_VERSION" ] || { echo "homebrew has $have, tools/pins says $LIBKRUN_VERSION" >&2; exit 1; }
+          shasum -a 256 "$(brew --prefix)/opt/libkrun@1/lib/libkrun.1.dylib"
       - run: cargo build --locked --release
       - name: package
         env:
@@ -224,7 +224,7 @@ jobs:
             file "$d/$b" | tee /dev/stderr | grep -q 'Mach-O 64-bit executable arm64'
             "$d/$b" --version
           done
-          otool -L "$d/burner" | tee /dev/stderr | grep -q "$(brew --prefix)/opt/libkrun/lib/libkrun"
+          otool -L "$d/burner" | tee /dev/stderr | grep -q "$(brew --prefix)/opt/libkrun@1/lib/libkrun"
           # what the formula runs at install for the completions and man pages
           for sh in bash zsh fish; do "$d/burner" completions "$sh" | grep -q burner; done
           "$d/burner" __man "$RUNNER_TEMP/man" >/dev/null

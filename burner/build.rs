@@ -20,9 +20,9 @@ fn main() {
                 .map(PathBuf::from)
                 .into_iter()
                 .chain([PathBuf::from("/opt/homebrew")])
-                .map(|p| p.join("opt/libkrun/lib"))
+                .map(|p| p.join("opt/libkrun@1/lib"))
                 .find(|d| d.is_dir())
-                .unwrap_or_else(|| PathBuf::from("/opt/homebrew/opt/libkrun/lib"))
+                .unwrap_or_else(|| PathBuf::from("/opt/homebrew/opt/libkrun@1/lib"))
         });
     println!("cargo:rustc-link-search=native={}", dir.display());
     println!("cargo:rustc-link-lib=dylib=krun");
