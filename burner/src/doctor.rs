@@ -879,10 +879,13 @@ fn allows_vms<'a>(rules: impl Iterator<Item = &'a str>, subnet: &str, up: &str) 
         let state = field("state", "--ctstate").unwrap_or_default();
         let established = state.contains("established") || state.contains("ESTABLISHED");
         out |= (src.is_some() || from.is_some())
+            && dst.is_none()
             && vm(src, from)
             && to.is_none_or(|d| d == up)
             && (state.is_empty() || state.contains("new") || state.contains("NEW"));
         back |= (dst.is_some() || to.is_some() || established)
+            && src.is_none()
+            && (state.is_empty() || established)
             && vm(dst, to)
             && from.is_none_or(|d| d == up);
     }
@@ -1047,6 +1050,16 @@ mod tests {
         let drop =
             "-P FORWARD DROP\n-A FORWARD -j DOCKER-USER\n-A DOCKER-USER -i docker0 -j ACCEPT\n";
         assert_eq!(check(drop), Some(ForwardDrop::Docker));
+        let one_way = format!(
+            "{drop}-A FORWARD -s 10.1.0.0/24 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT"
+        );
+        assert_eq!(check(&one_way), Some(ForwardDrop::Docker));
+        assert_eq!(
+            check(&format!(
+                "{one_way}\n-A FORWARD -m conntrack --ctstate ESTABLISHED -j ACCEPT"
+            )),
+            None
+        );
         assert_eq!(
             check(&format!(
                 "{drop}-A DOCKER-USER -s 10.1.0.0/24 -o eth0 -j ACCEPT\n-A DOCKER-USER -d 10.1.0.0/24 -i eth0 -j ACCEPT"
