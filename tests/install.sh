@@ -56,6 +56,16 @@ for c in "doctor --probe" "explain --rules" "explain --json --rules" "net down" 
 done
 fails "bob has no rule" sudo -l -U bob /usr/local/bin/burner ls
 
+# sudo -v can require a password even when sudo commands don't.
+printf '%s\n' 'alice ALL=(ALL:ALL) ALL' 'alice ALL=(root) NOPASSWD: ALL' > /etc/sudoers.d/install-test
+chmod 0440 /etc/sudoers.d/install-test
+fails "mixed sudo rules require a password for validation" runuser -u alice -- sudo -n -v
+check "non-root get.sh works with mixed sudo rules and no tty" runuser -u alice -- env BURNER_VERSION=v0.3.1 sh </tmp/get.sh
+rm -f /etc/sudoers.d/install-test
+fails "non-root get.sh stops without sudo access" runuser -u bob -- sh -s </tmp/get.sh
+cp /tmp/check.out /tmp/sudo-denied.log
+check "  and says sudo refused" grep -q 'burner installs as root, and sudo said no' /tmp/sudo-denied.log
+
 # 2 upgrades: running VMs stop it, --force goes on
 touch /tmp/fake-vm
 fails "get.sh stops with VMs running" get v0.3.2
