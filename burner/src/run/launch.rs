@@ -56,9 +56,24 @@ pub const GUEST_PROTO_MIN: u32 = 1;
 /// as 3 (its frames would come back as stdout, and stderr twice)
 pub const GUEST_PROTOS: [u32; 2] = [GUEST_PROTO_MIN, GUEST_PROTO];
 
-/// what guest init reads off the kernel line about the run, after the token
-fn guest_words(p: &Plan) -> String {
-    let mut w = format!(" burner.proto={}", p.proto);
+/// the kernel line run, shell and the inspector start with
+pub(super) fn boot_line(console: &str, token: &str) -> String {
+    // hvc0 is libkrun's virtio console. on M4 (SME without SVE), our 6.1
+    // kernel can advertise SVE2 from ZFR0 and OpenSSL faults on cntb.
+    // arm64.nosve clears ZFR0 too. revisit with Linux 064737920bdb
+    let extra = if console == "hvc0" {
+        " arm64.nosve root=/dev/vda ro"
+    } else {
+        ""
+    };
+    format!(
+        "console={console} reboot=k panic=1 pci=off quiet loglevel=1{extra} init=/sbin/burner-init burner.token={token}"
+    )
+}
+
+fn job_boot(console: &str, token: &str, p: &Plan) -> String {
+    let mut w = boot_line(console, token);
+    w += &format!(" burner.proto={}", p.proto);
     // plan refused --user on an image that can't
     if p.user && p.proto >= 2 {
         w += " burner.user=1";
@@ -70,6 +85,9 @@ fn guest_words(p: &Plan) -> String {
     // the exec listener, /tmp on scratch, what strays stops
     if p.report && p.proto >= 2 {
         w += " burner.report=1";
+    }
+    if !p.shell {
+        w += &format!(" burner.limit={}", guest_limit(p.ttl));
     }
     w
 }
@@ -1399,13 +1417,7 @@ fn launch(
 
     prep_ok(cfg, id)?;
     let token = sys::random_hex(8)?;
-    let mut boot = format!(
-        "console=ttyS0 reboot=k panic=1 pci=off quiet loglevel=1 init=/sbin/burner-init burner.token={token}{}",
-        guest_words(p)
-    );
-    if !p.shell {
-        boot += &format!(" burner.limit={}", guest_limit(p.ttl));
-    }
+    let mut boot = job_boot("ttyS0", &token, p);
     let mut ifaces = Vec::new();
     let mut dns = String::new();
     let mut tap = None;
@@ -1593,14 +1605,7 @@ fn launch(
 
     prep_ok(cfg, id)?;
     let token = sys::random_hex(8)?;
-    // hvc0 is libkrun's virtio console, guest init puts the shell on it too
-    let mut boot = format!(
-        "console=hvc0 reboot=k panic=1 pci=off quiet loglevel=1 root=/dev/vda ro init=/sbin/burner-init burner.token={token}{}",
-        guest_words(p)
-    );
-    if !p.shell {
-        boot += &format!(" burner.limit={}", guest_limit(p.ttl));
-    }
+    let mut boot = job_boot("hvc0", &token, p);
     // the same addresses as on linux, though each VM is alone on its wire
     let mut dns = String::new();
     let net = match net_slot {
@@ -2840,6 +2845,15 @@ mod tests {
             f < init.find("\n    dev_links\n").expect("a call"),
             "defined before stage 1 calls it"
         );
+    }
+
+    #[test]
+    fn only_libkrun_masks_sve() {
+        let mac = boot_line("hvc0", "abc");
+        assert_eq!(mac.matches(" arm64.nosve ").count(), 1);
+        assert!(mac.ends_with(" root=/dev/vda ro init=/sbin/burner-init burner.token=abc"));
+        let linux = boot_line("ttyS0", "abc");
+        assert!(!linux.contains("arm64.") && !linux.contains("root="));
     }
 
     #[test]

@@ -185,15 +185,10 @@ fn cleanup(cfg: &Config, name: &str) {
 }
 
 fn boot_line(console: &str, token: &str, dns: &str, user: bool) -> String {
+    let boot = launch::boot_line(console, token);
     let user = if user { " burner.user=1" } else { "" };
     format!(
-        "console={console} reboot=k panic=1 pci=off quiet loglevel=1{} init=/sbin/burner-init \
-         burner.token={token} burner.proto={GUEST_PROTO} burner.inspect=files burner.limit={GUEST_SECS}{dns}{user}",
-        if console == "hvc0" {
-            " root=/dev/vda ro"
-        } else {
-            ""
-        }
+        "{boot} burner.proto={GUEST_PROTO} burner.inspect=files burner.limit={GUEST_SECS}{dns}{user}"
     )
 }
 
@@ -424,8 +419,9 @@ mod tests {
         assert!(
             l.contains(&format!("burner.proto={GUEST_PROTO} ")) && !l.contains("burner.report")
         );
-        let l = boot_line("hvc0", "abc", "", true);
-        assert!(l.contains(" root=/dev/vda ro init="));
-        assert!(l.contains(" burner.user=1"));
+        assert!(!l.contains("arm64.nosve"));
+        let mac = boot_line("hvc0", "abc", "", true);
+        assert!(mac.contains(" arm64.nosve root=/dev/vda ro init="));
+        assert!(mac.contains(" burner.user=1"));
     }
 }

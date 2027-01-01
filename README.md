@@ -313,6 +313,8 @@ burner doctor
 burner run -- 'uname -m'         # no sudo, VMs run as you
 ```
 
+on a mac, burner boots the guest with `arm64.nosve` (no SVE or SME). on the M4 the guest kernel can otherwise advertise SVE2 without SVE, and programs like homebrew's portable ruby crash with `Illegal instruction` as OpenSSL starts.
+
 0.1.x on a mac ran burner inside a lima VM. upgrading to the native formula leaves that VM behind: `limactl delete burnervm` removes it, and `brew uninstall lima` if nothing else uses lima. on windows 11, WSL2 with nested virtualization should work like a linux box (`/dev/kvm` has to exist inside it), but it hasn't been tried yet.
 
 the formula pins the kernel and the image by sha256 in the tap, which isn't the place the files come from, so `burner setup` installs what brew already checked. `burner setup --version v0.2.0` fetches them from a github release instead: the kernel still has to match the sha256 built into burner (the one `install.sh` pins), but the image is only checked against that release's own `SHA256SUMS`. `--from DIR` takes both from anywhere you point it at and skips the kernel pin. the formula doesn't download the debian images, so a plain `brew install` stays small, but it pins them all the same: `burner setup debian` (or `debian-systemd`) fetches it from burner's own release and checks it against the release's `SHA256SUMS` and the formula's sha256.
