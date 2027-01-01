@@ -895,7 +895,13 @@ enum ForwardDrop {
     Firewall,
 }
 
-fn forward_drop(nft: &str, iptables: &str, subnet: &str, up: &str) -> Option<ForwardDrop> {
+fn forward_drop(
+    nft: &str,
+    iptables: &str,
+    subnet: &str,
+    up: &str,
+    ufw_ok: bool,
+) -> Option<ForwardDrop> {
     use ForwardDrop::{Docker, Firewall};
 
     // nft can name a forward chain anything, including in an inet table.
@@ -908,6 +914,10 @@ fn forward_drop(nft: &str, iptables: &str, subnet: &str, up: &str) -> Option<For
             .clone()
             .filter(|c| c.contains("hook forward ") && c.contains("policy drop;"))
         {
+            // A UFW route only covers the chain that actually jumps to UFW.
+            if ufw_ok && chain.contains("jump ufw-before-forward") {
+                continue;
+            }
             let docker = chain.contains("jump DOCKER-USER");
             let user = chains
                 .clone()
@@ -919,6 +929,13 @@ fn forward_drop(nft: &str, iptables: &str, subnet: &str, up: &str) -> Option<For
     }
     // iptables-legacy rules aren't visible to nft.
     if iptables.lines().any(|l| l == "-P FORWARD DROP") {
+        if ufw_ok
+            && iptables
+                .lines()
+                .any(|l| l == "-A FORWARD -j ufw-before-forward")
+        {
+            return None;
+        }
         let docker = iptables.lines().any(|l| l == "-A FORWARD -j DOCKER-USER");
         let rules = iptables.lines().filter(|l| {
             l.starts_with("-A FORWARD ") || (docker && l.starts_with("-A DOCKER-USER "))
@@ -936,12 +953,10 @@ pub(crate) fn forwarding_warning(cfg: &Config) -> Option<String> {
     // Keep conntrack state names (numeric output turns established into 0x2).
     let nft = run_ok("nft", &["-t", "list", "ruleset"]).unwrap_or_default();
     let iptables = run_ok("iptables", &["-S"]).unwrap_or_default();
-    let drop = forward_drop(&nft, &iptables, s, &up)?;
-    if matches!(net::ufw_rule_missing(cfg), Ok(None))
-        && run_ok("ufw", &["status"]).is_some_and(|s| s.contains("Status: active"))
-    {
-        return None;
-    }
+    let ufw_ok = (nft.contains("ufw-before-forward") || iptables.contains("ufw-before-forward"))
+        && matches!(net::ufw_rule_missing(cfg), Ok(None))
+        && run_ok("ufw", &["status"]).is_some_and(|s| s.contains("Status: active"));
+    let drop = forward_drop(&nft, &iptables, s, &up, ufw_ok)?;
     let hint = match drop {
         ForwardDrop::Docker => format!(
             "allow it in docker's DOCKER-USER chain:\n  iptables -I DOCKER-USER -s {s} -o {up} -j ACCEPT\n  iptables -I DOCKER-USER -d {s} -i {up} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT"
@@ -976,7 +991,7 @@ mod tests {
 
     #[test]
     fn docker_forward_needs_both_directions_for_the_configured_subnet() {
-        let check = |rules: &str| forward_drop(rules, "", "10.1.0.0/24", "eth0");
+        let check = |rules: &str| forward_drop(rules, "", "10.1.0.0/24", "eth0", false);
         let rules = r#"table ip filter {
             chain FORWARD {
                 type filter hook forward priority filter; policy drop;
@@ -1003,8 +1018,17 @@ mod tests {
     }
 
     #[test]
+    fn ufw_cannot_allow_a_separate_forward_chain() {
+        let ufw = "-P FORWARD DROP\n-A FORWARD -j ufw-before-forward";
+        let check = |nft: &str| forward_drop(nft, ufw, "10.1.0.0/24", "eth0", true);
+        assert_eq!(check(""), None);
+        let nft = "table inet host {\n chain route {\n type filter hook forward priority 0; policy drop;\n";
+        assert_eq!(check(nft), Some(ForwardDrop::Firewall));
+    }
+
+    #[test]
     fn native_nft_forward_policy_and_tap_rules() {
-        let check = |rules: &str| forward_drop(rules, "", "10.1.0.0/24", "eth0");
+        let check = |rules: &str| forward_drop(rules, "", "10.1.0.0/24", "eth0", false);
         let drop = "table inet host {\n chain route {\n type filter hook forward priority 0; policy drop;\n";
         assert_eq!(check(drop), Some(ForwardDrop::Firewall));
         assert_eq!(check(&drop.replace("inet", "ip6")), None);
@@ -1019,7 +1043,7 @@ mod tests {
 
     #[test]
     fn legacy_iptables_without_nft() {
-        let check = |rules: &str| forward_drop("", rules, "10.1.0.0/24", "eth0");
+        let check = |rules: &str| forward_drop("", rules, "10.1.0.0/24", "eth0", false);
         let drop =
             "-P FORWARD DROP\n-A FORWARD -j DOCKER-USER\n-A DOCKER-USER -i docker0 -j ACCEPT\n";
         assert_eq!(check(drop), Some(ForwardDrop::Docker));
